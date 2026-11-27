@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.11.27-1';
+export const AGIL_VERSION = '2026.11.27-2';
 export const AGIL_CATALOG_DATE = '2026-11-27';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -29,7 +29,7 @@ export const AGIL_TEMAS: Tema[] = [
   { id: 'tramitacao', label: 'Tramitação legislativa', natureza: 'nucleo', situacao: 'parcial', entrega: 'L031', pattern: '\\btramitac' },
   { id: 'protocolo', label: 'Protocolo eletrônico e comprovante', natureza: 'nucleo', situacao: 'parcial', entrega: 'L029',
     pattern: '\\bprotocolo (?:eletronico|digital|online|on line|web|geral|legislativo)|\\bcomprovante de protocolo|\\brecibo de protocolo' },
-  { id: 'comissoes', label: 'Comissões e pareceres', natureza: 'nucleo', situacao: 'falta', entrega: 'L047/L048',
+  { id: 'comissoes', label: 'Comissões e pareceres', natureza: 'nucleo', situacao: 'parcial', entrega: 'L047/L048',
     pattern: '\\bcomiss(?:ao|oes) (?:permanentes?|tecnicas?|de justica|de constituicao|de financas)|\\bpareceres? (?:da|das|de) comiss|\\breunio(?:es)? (?:da|das) comiss' },
   { id: 'emendas_prop', label: 'Emendas, substitutivos e redação final', natureza: 'nucleo', situacao: 'pronto', entrega: 'L056',
     pattern: '\\bredacao final|\\bemendas? (?:modificativa|aditiva|supressiva|substitutiva|aglutinativa)|\\bsubemenda|\\bsubstitutivo' },

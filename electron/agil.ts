@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.11.27-3';
+export const AGIL_VERSION = '2026.11.27-4';
 export const AGIL_CATALOG_DATE = '2026-11-27';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -90,10 +90,10 @@ export const AGIL_TEMAS: Tema[] = [
   { id: 'carimbo', label: 'Carimbo do tempo', natureza: 'complemento', situacao: 'falta', entrega: 'L042', pattern: '\\bcarimbo (?:do|de) tempo' },
   // Operação e habilitação (aparecem em quase todo edital)
   { id: 'migracao', label: 'Migração e conversão de dados', natureza: 'operacao', situacao: 'parcial', entrega: 'L014', pattern: '\\bmigracao|\\bconversao (?:de|dos) dados|\\bimportacao (?:de|dos) dados|\\bsapl\\b|\\binterlegis' },
-  { id: 'hospedagem', label: 'Hospedagem, SLA e backup', natureza: 'operacao', situacao: 'falta', entrega: 'L011/L012', pattern: '\\bbackup|\\bcopia de seguranca|\\bdata ?center|\\bsla\\b|\\bnuvem|\\bcloud' },
-  { id: 'suporte', label: 'Suporte técnico e chamados', natureza: 'operacao', situacao: 'falta', entrega: 'L077', pattern: '\\bsuporte tecnico|\\bchamados|\\bhelp ?desk|\\b0800\\b' },
-  { id: 'treinamento', label: 'Implantação e treinamento', natureza: 'operacao', situacao: 'falta', entrega: 'L078', pattern: '\\btreinamento|\\bcapacitac' },
-  { id: 'poc', label: 'Prova de conceito', natureza: 'operacao', situacao: 'falta', entrega: 'L086', pattern: '\\bprova de conceito|\\bpoc\\b' },
+  { id: 'hospedagem', label: 'Hospedagem, SLA e backup', natureza: 'operacao', situacao: 'parcial', entrega: 'L011/L012', pattern: '\\bbackup|\\bcopia de seguranca|\\bdata ?center|\\bsla\\b|\\bnuvem|\\bcloud' },
+  { id: 'suporte', label: 'Suporte técnico e chamados', natureza: 'operacao', situacao: 'parcial', entrega: 'L077', pattern: '\\bsuporte tecnico|\\bchamados|\\bhelp ?desk|\\b0800\\b' },
+  { id: 'treinamento', label: 'Implantação e treinamento', natureza: 'operacao', situacao: 'parcial', entrega: 'L078', pattern: '\\btreinamento|\\bcapacitac' },
+  { id: 'poc', label: 'Prova de conceito', natureza: 'operacao', situacao: 'parcial', entrega: 'L086', pattern: '\\bprova de conceito|\\bpoc\\b' },
   { id: 'acessibilidade', label: 'Acessibilidade (e-MAG, WCAG, VLibras)', natureza: 'operacao', situacao: 'parcial', entrega: 'L075', pattern: '\\bacessibilidade|\\bwcag\\b|\\be ?mag\\b|\\bvlibras|\\bleitor de tela' },
   { id: 'lgpd', label: 'LGPD e segurança', natureza: 'operacao', situacao: 'parcial', entrega: 'L010', pattern: '\\blgpd\\b|\\b13 ?709\\b|\\bprotecao de dados pessoais' },
   // Fora do produto (parceria, consórcio ou módulo de enquadramento)

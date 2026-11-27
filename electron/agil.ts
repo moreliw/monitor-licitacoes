@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.11.27-2';
+export const AGIL_VERSION = '2026.11.27-3';
 export const AGIL_CATALOG_DATE = '2026-11-27';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -94,7 +94,7 @@ export const AGIL_TEMAS: Tema[] = [
   { id: 'suporte', label: 'Suporte técnico e chamados', natureza: 'operacao', situacao: 'falta', entrega: 'L077', pattern: '\\bsuporte tecnico|\\bchamados|\\bhelp ?desk|\\b0800\\b' },
   { id: 'treinamento', label: 'Implantação e treinamento', natureza: 'operacao', situacao: 'falta', entrega: 'L078', pattern: '\\btreinamento|\\bcapacitac' },
   { id: 'poc', label: 'Prova de conceito', natureza: 'operacao', situacao: 'falta', entrega: 'L086', pattern: '\\bprova de conceito|\\bpoc\\b' },
-  { id: 'acessibilidade', label: 'Acessibilidade (e-MAG, WCAG, VLibras)', natureza: 'operacao', situacao: 'falta', entrega: 'L075', pattern: '\\bacessibilidade|\\bwcag\\b|\\be ?mag\\b|\\bvlibras|\\bleitor de tela' },
+  { id: 'acessibilidade', label: 'Acessibilidade (e-MAG, WCAG, VLibras)', natureza: 'operacao', situacao: 'parcial', entrega: 'L075', pattern: '\\bacessibilidade|\\bwcag\\b|\\be ?mag\\b|\\bvlibras|\\bleitor de tela' },
   { id: 'lgpd', label: 'LGPD e segurança', natureza: 'operacao', situacao: 'parcial', entrega: 'L010', pattern: '\\blgpd\\b|\\b13 ?709\\b|\\bprotecao de dados pessoais' },
   // Fora do produto (parceria, consórcio ou módulo de enquadramento)
   { id: 'esic', label: 'e-SIC / LAI / ouvidoria', natureza: 'fora', situacao: 'fora', entrega: 'enquadramento', pattern: '\\be ?sic\\b|\\blei de acesso a informacao|\\b12 ?527\\b|\\bouvidoria' },

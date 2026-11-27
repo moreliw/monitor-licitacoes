@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.11.27-4';
+export const AGIL_VERSION = '2026.11.27-5';
 export const AGIL_CATALOG_DATE = '2026-11-27';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -74,7 +74,7 @@ export const AGIL_TEMAS: Tema[] = [
   // Complementos legislativos
   { id: 'transcricao', label: 'Transcrição de áudio e vídeo', natureza: 'complemento', situacao: 'falta', entrega: 'L070/L071', pattern: '\\btranscric|\\bdegravac|\\breconhecimento de (?:voz|fala)' },
   { id: 'ia', label: 'Inteligência artificial', natureza: 'complemento', situacao: 'falta', entrega: 'L072/L073', pattern: '\\binteligencia artificial|\\bia generativa|\\bllm\\b|\\bmachine learning' },
-  { id: 'diario', label: 'Diário Oficial eletrônico', natureza: 'complemento', situacao: 'falta', entrega: 'L062/L068', pattern: '\\bdiario oficial|\\bdiario eletronico|\\bdom sc\\b|\\bdiario dos municipios' },
+  { id: 'diario', label: 'Diário Oficial eletrônico', natureza: 'complemento', situacao: 'parcial', entrega: 'L062/L068', pattern: '\\bdiario oficial|\\bdiario eletronico|\\bdom sc\\b|\\bdiario dos municipios' },
   { id: 'api', label: 'APIs e dados abertos', natureza: 'complemento', situacao: 'parcial', entrega: 'L066', pattern: '\\bdados abertos|\\bapis?\\b|\\bweb ?services?|\\binteroperab|\\bjson\\b|\\bxml\\b' },
   { id: 'participacao', label: 'Participação cidadã', natureza: 'complemento', situacao: 'parcial', entrega: 'L058',
     pattern: '\\bparticipacao (?:popular|cidada)|\\benquetes?\\b|\\bbanco de ideias|\\bvereador mirim|\\bparlamento jovem|\\bcamara mirim' },

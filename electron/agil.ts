@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.11.29-1';
+export const AGIL_VERSION = '2026.11.29-2';
 export const AGIL_CATALOG_DATE = '2026-11-27';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -39,7 +39,7 @@ export const AGIL_TEMAS: Tema[] = [
     pattern: '\\bcompilac|\\bconsolidac(?:ao|oes) (?:da|das|de) (?:leis|normas|legislacao)|\\btexto (?:compilado|consolidado)|\\blegislacao compilada|\\brepositorio legislativo' },
   { id: 'prazos', label: 'Prazos regimentais e calendário', natureza: 'nucleo', situacao: 'parcial', entrega: 'L036',
     pattern: '\\bcontrole de prazos|\\bprazos? regimenta|\\bprazo de tramitacao' },
-  { id: 'editor', label: 'Editor e modelos de documentos', natureza: 'nucleo', situacao: 'falta', entrega: 'L024/L025',
+  { id: 'editor', label: 'Editor e modelos de documentos', natureza: 'nucleo', situacao: 'parcial', entrega: 'L024/L025',
     pattern: '\\beditor (?:de texto|online|integrado|de documentos)|\\bmodelos? de documentos' },
   { id: 'icp', label: 'Assinatura ICP-Brasil (A1/A3, PAdES)', natureza: 'nucleo', situacao: 'parcial', entrega: 'L038/L039',
     pattern: '\\bicp ?brasil|\\bassinatura (?:digital|eletronica qualificada)|\\bpades\\b|\\btoken\\b|\\bsmart ?card' },

@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.11.27-5';
+export const AGIL_VERSION = '2026.11.29-1';
 export const AGIL_CATALOG_DATE = '2026-11-27';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -82,7 +82,7 @@ export const AGIL_TEMAS: Tema[] = [
     pattern: '\\bemendas? (?:impositivas?|parlamentares?)\\b(?! a )|\\btransferencias especiais|\\bmrosc\\b|\\borganizac(?:ao|oes) da sociedade civil' },
   { id: 'gabinete', label: 'Gabinete parlamentar', natureza: 'complemento', situacao: 'falta', entrega: 'novo',
     pattern: '\\bgabinete (?:parlamentar|virtual|do vereador)|\\bpainel do parlamentar|\\bagenda (?:do|dos) vereador|\\batendimento ao (?:cidadao|eleitor)' },
-  { id: 'notificacao', label: 'Notificações (e-mail, push, WhatsApp)', natureza: 'complemento', situacao: 'falta', entrega: 'L059',
+  { id: 'notificacao', label: 'Notificações (e-mail, push, WhatsApp)', natureza: 'complemento', situacao: 'parcial', entrega: 'L059',
     pattern: '\\bnotificac(?:ao|oes) (?:automatica|por e ?mail|push|eletronica|aos usuarios)|\\balertas? (?:por|via) e ?mail|\\bwhatsapp|\\bsms\\b' },
   { id: 'relatorios', label: 'Relatórios gerenciais e estatísticas', natureza: 'complemento', situacao: 'falta', entrega: 'L074', pattern: '\\brelatorios? (?:gerenciais|estatisticos)|\\bestatisticas|\\bdashboards?' },
   { id: 'govbr', label: 'Login Gov.br / SSO', natureza: 'complemento', situacao: 'falta', entrega: 'L009',

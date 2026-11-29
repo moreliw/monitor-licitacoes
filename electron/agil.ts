@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.11.29-2';
+export const AGIL_VERSION = '2026.11.29-3';
 export const AGIL_CATALOG_DATE = '2026-11-27';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -67,7 +67,7 @@ export const AGIL_TEMAS: Tema[] = [
     pattern: '\\bpre ?atas?\\b|\\bminuta da ata|\\bata da sessao|\\batas das sessoes|\\bgeracao (?:automatica )?da ata|\\bata (?:eletronica|automatica)' },
   { id: 'tablet', label: 'Tablet / app do parlamentar', natureza: 'plenario', situacao: 'falta', entrega: 'L051/L063/L064',
     pattern: '\\btablets?\\b|\\btabletes\\b|\\bterminais? (?:de votacao|individuais)|\\baplicativo (?:movel|mobile|para (?:android|ios|smartphone|celular))|\\bandroid\\b|\\bplay store|\\bapp store' },
-  { id: 'transmissao', label: 'Transmissão das sessões', natureza: 'plenario', situacao: 'falta', entrega: 'L060',
+  { id: 'transmissao', label: 'Transmissão das sessões', natureza: 'plenario', situacao: 'parcial', entrega: 'L060',
     pattern: '\\btransmiss(?:ao|oes) (?:ao vivo|em tempo real|das sessoes|online)|\\byoutube|\\bstreaming' },
   { id: 'remota', label: 'Sessão remota ou híbrida', natureza: 'plenario', situacao: 'falta', entrega: 'novo',
     pattern: '\\bsess(?:ao|oes) (?:remota|virtual|hibrida|semipresencial)s?|\\bvideoconferencia|\\bdeliberacao remota|\\bparticipacao remota' },

@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.11.29-3';
+export const AGIL_VERSION = '2026.12.01-1';
 export const AGIL_CATALOG_DATE = '2026-11-27';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -84,7 +84,7 @@ export const AGIL_TEMAS: Tema[] = [
     pattern: '\\bgabinete (?:parlamentar|virtual|do vereador)|\\bpainel do parlamentar|\\bagenda (?:do|dos) vereador|\\batendimento ao (?:cidadao|eleitor)' },
   { id: 'notificacao', label: 'Notificações (e-mail, push, WhatsApp)', natureza: 'complemento', situacao: 'parcial', entrega: 'L059',
     pattern: '\\bnotificac(?:ao|oes) (?:automatica|por e ?mail|push|eletronica|aos usuarios)|\\balertas? (?:por|via) e ?mail|\\bwhatsapp|\\bsms\\b' },
-  { id: 'relatorios', label: 'Relatórios gerenciais e estatísticas', natureza: 'complemento', situacao: 'falta', entrega: 'L074', pattern: '\\brelatorios? (?:gerenciais|estatisticos)|\\bestatisticas|\\bdashboards?' },
+  { id: 'relatorios', label: 'Relatórios gerenciais e estatísticas', natureza: 'complemento', situacao: 'parcial', entrega: 'L074', pattern: '\\brelatorios? (?:gerenciais|estatisticos)|\\bestatisticas|\\bdashboards?' },
   { id: 'govbr', label: 'Login Gov.br / SSO', natureza: 'complemento', situacao: 'falta', entrega: 'L009',
     pattern: '\\b(?:login|autenticacao|acesso|conta|integracao) (?:pelo|via|com|do|ao) gov br|\\blogin unico|\\bsingle sign|\\bsso\\b|\\bldap\\b|\\bactive directory' },
   { id: 'carimbo', label: 'Carimbo do tempo', natureza: 'complemento', situacao: 'falta', entrega: 'L042', pattern: '\\bcarimbo (?:do|de) tempo' },

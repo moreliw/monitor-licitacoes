@@ -10,8 +10,8 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.12.01-1';
-export const AGIL_CATALOG_DATE = '2026-11-27';
+export const AGIL_VERSION = '2026.12.08-1';
+export const AGIL_CATALOG_DATE = '2026-12-08';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
 export type Situacao = 'pronto' | 'parcial' | 'falta' | 'fora';
@@ -51,7 +51,7 @@ export const AGIL_TEMAS: Tema[] = [
     pattern: '\\bpesquisa (?:textual|avancada|full|por palavra)|\\bbusca (?:avancada|textual|por conteudo|full)' },
   { id: 'portal', label: 'Portal legislativo', natureza: 'nucleo', situacao: 'parcial', entrega: 'L057',
     pattern: '\\bportal (?:legislativo|da camara|de legislacao)|\\bconsulta publica (?:de|das) (?:materias|proposicoes|normas)' },
-  { id: 'ged', label: 'GED, OCR e PDF/A', natureza: 'nucleo', situacao: 'falta', entrega: 'L015/L016',
+  { id: 'ged', label: 'GED, OCR e PDF/A', natureza: 'nucleo', situacao: 'parcial', entrega: 'L015/L016',
     pattern: '\\bged\\b|\\bgestao eletronica de documentos|\\bocr\\b|\\bpdf a\\b' },
   // Plenário
   { id: 'pauta', label: 'Pauta e ordem do dia', natureza: 'plenario', situacao: 'parcial', entrega: 'L049', pattern: '\\bordem do dia|\\bpautas?\\b|\\bpequeno expediente|\\bgrande expediente' },

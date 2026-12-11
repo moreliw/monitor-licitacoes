@@ -10,8 +10,8 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.12.08-1';
-export const AGIL_CATALOG_DATE = '2026-12-08';
+export const AGIL_VERSION = '2026.12.11-1';
+export const AGIL_CATALOG_DATE = '2026-12-11';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
 export type Situacao = 'pronto' | 'parcial' | 'falta' | 'fora';
@@ -80,7 +80,7 @@ export const AGIL_TEMAS: Tema[] = [
     pattern: '\\bparticipacao (?:popular|cidada)|\\benquetes?\\b|\\bbanco de ideias|\\bvereador mirim|\\bparlamento jovem|\\bcamara mirim' },
   { id: 'emendas_orc', label: 'Emendas impositivas e parcerias com OSC', natureza: 'complemento', situacao: 'falta', entrega: 'L069',
     pattern: '\\bemendas? (?:impositivas?|parlamentares?)\\b(?! a )|\\btransferencias especiais|\\bmrosc\\b|\\borganizac(?:ao|oes) da sociedade civil' },
-  { id: 'gabinete', label: 'Gabinete parlamentar', natureza: 'complemento', situacao: 'falta', entrega: 'novo',
+  { id: 'gabinete', label: 'Gabinete parlamentar', natureza: 'complemento', situacao: 'parcial', entrega: 'L100/L101',
     pattern: '\\bgabinete (?:parlamentar|virtual|do vereador)|\\bpainel do parlamentar|\\bagenda (?:do|dos) vereador|\\batendimento ao (?:cidadao|eleitor)' },
   { id: 'notificacao', label: 'Notificações (e-mail, push, WhatsApp)', natureza: 'complemento', situacao: 'parcial', entrega: 'L059',
     pattern: '\\bnotificac(?:ao|oes) (?:automatica|por e ?mail|push|eletronica|aos usuarios)|\\balertas? (?:por|via) e ?mail|\\bwhatsapp|\\bsms\\b' },

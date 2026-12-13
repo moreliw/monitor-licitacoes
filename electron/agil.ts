@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.12.12-1';
+export const AGIL_VERSION = '2026.12.12-2';
 export const AGIL_CATALOG_DATE = '2026-12-12';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -97,12 +97,12 @@ export const AGIL_TEMAS: Tema[] = [
   { id: 'acessibilidade', label: 'Acessibilidade (e-MAG, WCAG, VLibras)', natureza: 'operacao', situacao: 'parcial', entrega: 'L075', pattern: '\\bacessibilidade|\\bwcag\\b|\\be ?mag\\b|\\bvlibras|\\bleitor de tela' },
   { id: 'lgpd', label: 'LGPD e segurança', natureza: 'operacao', situacao: 'parcial', entrega: 'L010', pattern: '\\blgpd\\b|\\b13 ?709\\b|\\bprotecao de dados pessoais' },
   // Fora do produto (parceria, consórcio ou módulo de enquadramento)
-  { id: 'esic', label: 'e-SIC / LAI / ouvidoria', natureza: 'fora', situacao: 'fora', entrega: 'enquadramento', pattern: '\\be ?sic\\b|\\blei de acesso a informacao|\\b12 ?527\\b|\\bouvidoria' },
-  { id: 'portal_inst', label: 'Portal institucional (CMS)', natureza: 'fora', situacao: 'fora', entrega: 'enquadramento',
+  { id: 'esic', label: 'e-SIC / LAI / ouvidoria', natureza: 'complemento', situacao: 'parcial', entrega: 'L090/L093', pattern: '\\be ?sic\\b|\\blei de acesso a informacao|\\b12 ?527\\b|\\bouvidoria' },
+  { id: 'portal_inst', label: 'Portal institucional (CMS)', natureza: 'complemento', situacao: 'parcial', entrega: 'L094/L097',
     pattern: '\\bportal (?:institucional|web)|\\bsite institucional|\\bsitio (?:eletronico|oficial)|\\bweb ?site\\b' },
   { id: 'transparencia', label: 'Portal da transparência (LC 131)', natureza: 'fora', situacao: 'fora', entrega: 'parceria',
     pattern: '\\bportal da transparencia|\\blei complementar (?:n[o ] ?)?131\\b|\\bpntp\\b|\\batricon' },
-  { id: 'processo_adm', label: 'Processo administrativo eletrônico', natureza: 'fora', situacao: 'fora', entrega: 'enquadramento',
+  { id: 'processo_adm', label: 'Processo administrativo eletrônico', natureza: 'complemento', situacao: 'parcial', entrega: 'L098/L099',
     pattern: '\\bprocessos? administrativos? (?:eletronicos?|digita(?:l|is))|\\bsistemas? administrativos?|\\bprotocolos? administrativos?' },
   { id: 'email', label: 'Contas de e-mail institucional', natureza: 'fora', situacao: 'fora', entrega: 'revenda', pattern: '\\bcorreio eletronico institucional|\\bcontas de e ?mail|\\be ?mail institucional' },
   { id: 'erp', label: 'ERP (contabilidade, folha, compras, patrimônio)', natureza: 'fora', situacao: 'fora', entrega: 'parceria',

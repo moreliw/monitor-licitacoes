@@ -1,6 +1,6 @@
 {
   "name": "monitor-licitacoes",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "scripts": {
     "ng": "ng",
     "build:ui": "ng build --base-href ./",

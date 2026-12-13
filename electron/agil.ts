@@ -10,8 +10,8 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.12.12-2';
-export const AGIL_CATALOG_DATE = '2026-12-12';
+export const AGIL_VERSION = '2026.12.13-1';
+export const AGIL_CATALOG_DATE = '2026-12-13';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
 export type Situacao = 'pronto' | 'parcial' | 'falta' | 'fora';
@@ -31,11 +31,11 @@ export const AGIL_TEMAS: Tema[] = [
     pattern: '\\bprotocolo (?:eletronico|digital|online|on line|web|geral|legislativo)|\\bcomprovante de protocolo|\\brecibo de protocolo' },
   { id: 'comissoes', label: 'Comissões e pareceres', natureza: 'nucleo', situacao: 'parcial', entrega: 'L047/L048',
     pattern: '\\bcomiss(?:ao|oes) (?:permanentes?|tecnicas?|de justica|de constituicao|de financas)|\\bpareceres? (?:da|das|de) comiss|\\breunio(?:es)? (?:da|das) comiss' },
-  { id: 'emendas_prop', label: 'Emendas, substitutivos e redação final', natureza: 'nucleo', situacao: 'pronto', entrega: 'L056',
+  { id: 'emendas_prop', label: 'Emendas, substitutivos e redação final', natureza: 'nucleo', situacao: 'parcial', entrega: 'L056',
     pattern: '\\bredacao final|\\bemendas? (?:modificativa|aditiva|supressiva|substitutiva|aglutinativa)|\\bsubemenda|\\bsubstitutivo' },
   { id: 'executivo', label: 'Autógrafo, sanção e veto (Executivo)', natureza: 'nucleo', situacao: 'parcial', entrega: 'L046',
     pattern: '\\bautografo|\\bsancao\\b|\\bvetos?\\b|\\bintegracao com (?:o poder executivo|a prefeitura)' },
-  { id: 'compilacao', label: 'Compilação e consolidação de normas', natureza: 'nucleo', situacao: 'pronto', entrega: 'L055/L081',
+  { id: 'compilacao', label: 'Compilação e consolidação de normas', natureza: 'nucleo', situacao: 'parcial', entrega: 'L055/L081',
     pattern: '\\bcompilac|\\bconsolidac(?:ao|oes) (?:da|das|de) (?:leis|normas|legislacao)|\\btexto (?:compilado|consolidado)|\\blegislacao compilada|\\brepositorio legislativo' },
   { id: 'prazos', label: 'Prazos regimentais e calendário', natureza: 'nucleo', situacao: 'parcial', entrega: 'L036',
     pattern: '\\bcontrole de prazos|\\bprazos? regimenta|\\bprazo de tramitacao' },
@@ -63,7 +63,7 @@ export const AGIL_TEMAS: Tema[] = [
     pattern: '\\bquorum|\\bregistro (?:eletronico )?de presenca|\\blista de presenca|\\bcontrole de presenca' },
   { id: 'oradores', label: 'Oradores, apartes e cronômetro', natureza: 'plenario', situacao: 'parcial', entrega: 'L052',
     pattern: '\\bcronometr|\\btempo de (?:fala|pronunciamento)|\\bapartes?\\b|\\binscricao (?:de|dos) oradores|\\buso da palavra|\\btribuna\\b' },
-  { id: 'atas', label: 'Atas geradas pela sessão', natureza: 'plenario', situacao: 'pronto', entrega: 'L054',
+  { id: 'atas', label: 'Atas geradas pela sessão', natureza: 'plenario', situacao: 'parcial', entrega: 'L054',
     pattern: '\\bpre ?atas?\\b|\\bminuta da ata|\\bata da sessao|\\batas das sessoes|\\bgeracao (?:automatica )?da ata|\\bata (?:eletronica|automatica)' },
   { id: 'tablet', label: 'Tablet / app do parlamentar', natureza: 'plenario', situacao: 'falta', entrega: 'L051/L063/L064',
     pattern: '\\btablets?\\b|\\btabletes\\b|\\bterminais? (?:de votacao|individuais)|\\baplicativo (?:movel|mobile|para (?:android|ios|smartphone|celular))|\\bandroid\\b|\\bplay store|\\bapp store' },

@@ -10,8 +10,8 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.12.11-1';
-export const AGIL_CATALOG_DATE = '2026-12-11';
+export const AGIL_VERSION = '2026.12.12-1';
+export const AGIL_CATALOG_DATE = '2026-12-12';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
 export type Situacao = 'pronto' | 'parcial' | 'falta' | 'fora';
@@ -87,7 +87,7 @@ export const AGIL_TEMAS: Tema[] = [
   { id: 'relatorios', label: 'Relatórios gerenciais e estatísticas', natureza: 'complemento', situacao: 'parcial', entrega: 'L074', pattern: '\\brelatorios? (?:gerenciais|estatisticos)|\\bestatisticas|\\bdashboards?' },
   { id: 'govbr', label: 'Login Gov.br / SSO', natureza: 'complemento', situacao: 'falta', entrega: 'L009',
     pattern: '\\b(?:login|autenticacao|acesso|conta|integracao) (?:pelo|via|com|do|ao) gov br|\\blogin unico|\\bsingle sign|\\bsso\\b|\\bldap\\b|\\bactive directory' },
-  { id: 'carimbo', label: 'Carimbo do tempo', natureza: 'complemento', situacao: 'falta', entrega: 'L042', pattern: '\\bcarimbo (?:do|de) tempo' },
+  { id: 'carimbo', label: 'Carimbo do tempo', natureza: 'complemento', situacao: 'parcial', entrega: 'L042', pattern: '\\bcarimbo (?:do|de) tempo' },
   // Operação e habilitação (aparecem em quase todo edital)
   { id: 'migracao', label: 'Migração e conversão de dados', natureza: 'operacao', situacao: 'parcial', entrega: 'L014', pattern: '\\bmigracao|\\bconversao (?:de|dos) dados|\\bimportacao (?:de|dos) dados|\\bsapl\\b|\\binterlegis' },
   { id: 'hospedagem', label: 'Hospedagem, SLA e backup', natureza: 'operacao', situacao: 'parcial', entrega: 'L011/L012', pattern: '\\bbackup|\\bcopia de seguranca|\\bdata ?center|\\bsla\\b|\\bnuvem|\\bcloud' },

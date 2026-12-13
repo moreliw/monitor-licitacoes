@@ -24,8 +24,9 @@ const put = (env: ReturnType<typeof makeStore>, seq: number, over: Record<string
 test('aderência ao Ágil: núcleo, plenário, compilação, condicionada e fora', () => {
   const jaguare = agilFit({ objeto: 'Solução integrada: portal institucional, portal legislativo, sistema de processo e tramitação eletrônica legislativa, sessões e votação eletrônica, e-SIC/LAI e ouvidoria, 30 contas de e-mail institucional', relevance: 'alta' });
   assert.equal(jaguare.aderencia, 'nucleo');
-  assert.ok(jaguare.bloqueios.includes('e-SIC / LAI / ouvidoria'));
-  assert.ok(jaguare.bloqueios.includes('Portal institucional (CMS)'));
+  assert.equal(jaguare.temas.find((t) => t.id === 'esic')?.situacao, 'parcial');
+  assert.equal(jaguare.temas.find((t) => t.id === 'portal_inst')?.situacao, 'parcial');
+  assert.deepEqual(jaguare.bloqueios, ['Contas de e-mail institucional']);
 
   const tanabi = agilFit({ objeto: 'Locação de sistema de votação eletrônica para as sessões plenárias, com painel eletrônico, registro de presença e quórum', relevance: 'alta' });
   assert.equal(tanabi.aderencia, 'plenario');

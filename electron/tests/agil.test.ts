@@ -245,3 +245,11 @@ test('prioridade de anexos: edital, TR, retificação, ETP, anexos e atas', () =
   assert.equal(p('AtaTotal_379656.pdf'), 95);
   assert.equal(p('Pesquisa de Preço'), 10);
 });
+
+test('aderência mostra o nível de prova de cada entrega do tema', () => {
+  const fit = agilFit({ objeto: 'Sistema com protocolo eletrônico, proposições e equipamentos de áudio e vídeo', relevance: 'alta' });
+  const nivel = (id: string) => fit.temas.find((t) => t.id === id)?.nivel;
+  assert.equal(nivel('protocolo'), 'L029 D2');
+  assert.equal(nivel('proposicoes'), 'L004 D1 · L034 D2');
+  assert.equal(nivel('equip'), '');
+});

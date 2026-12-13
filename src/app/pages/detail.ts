@@ -104,12 +104,12 @@ const GROUP_TEXT: Record<string, string> = {
                 @for (t of g['temas']; track t.id) {
                   <div class="tema" [class]="'tema s-' + t.situacao">
                     <span class="grow">{{ t.label }}</span>
-                    <span class="muted small">{{ t.entrega }}{{ t.noObjeto ? ' · no objeto' : ' · ' + t.mencoes + ' menções' }}</span>
+                    <span class="muted small">{{ t.nivel || t.entrega }}{{ t.noObjeto ? ' · no objeto' : ' · ' + t.mencoes + ' menções' }}</span>
                     <span class="badge plain" [class]="'badge plain ' + situacaoTone(t.situacao)">{{ situacaoText[t.situacao] }}</span>
                   </div>
                 }
               </div>
-              <p class="muted small" style="margin-top:10px">Situação conforme o relatório de requisitos do Ágil. A lista é um indicador: confira cada exigência no TR antes de ofertar.</p>
+              <p class="muted small" style="margin-top:10px">Situação conforme o relatório de requisitos do Ágil. D1: testado; D2: demonstrável em ensaio; D4: aceito. A lista é um indicador: confira cada exigência no TR antes de ofertar.</p>
             </section>
           }
           @if (o['republicacoes_lista']?.length) {

@@ -10,7 +10,7 @@
  */
 import { normalizeText } from './classify.ts';
 
-export const AGIL_VERSION = '2026.12.13-1';
+export const AGIL_VERSION = '2026.12.13-2';
 export const AGIL_CATALOG_DATE = '2026-12-13';
 
 /** pronto = código entregue (aceite pendente); parcial = em andamento; falta = não iniciado; fora = fora do produto. */
@@ -19,6 +19,28 @@ export type Natureza = 'nucleo' | 'plenario' | 'complemento' | 'operacao' | 'for
 export type Aderencia = 'nucleo' | 'plenario' | 'compilacao' | 'complemento' | 'condicionada' | 'fora';
 
 export interface Tema { id: string; label: string; natureza: Natureza; situacao: Situacao; entrega: string; pattern: string }
+
+/**
+ * Nível de prova de cada entrega, copiado de `docs/implementation/requisitos/niveis.md` do Ágil:
+ * D0 código, D1 testado, D2 demonstrável em ensaio na tela, D3 homologável, D4 aceito, — não iniciado.
+ */
+export const AGIL_NIVEIS: Record<string, string> = {
+  L004: 'D1', L009: '—', L010: 'D1', L011: 'D0', L012: 'D1', L014: 'D1',
+  L015: 'D1', L016: 'D1', L017: 'D1', L019: 'D1', L020: 'D1', L024: 'D1',
+  L025: 'D2', L029: 'D2', L031: 'D1', L034: 'D2', L036: 'D1', L037: 'D1',
+  L038: 'D1', L039: '—', L042: 'D1', L046: 'D1', L047: 'D1', L048: 'D1',
+  L049: 'D1', L050: 'D1', L051: 'D1', L052: 'D1', L053: 'D1', L054: 'D1',
+  L055: 'D1', L056: 'D1', L057: 'D1', L058: '—', L059: 'D1', L060: 'D1',
+  L062: 'D1', L063: '—', L064: '—', L066: 'D1', L068: '—', L069: '—',
+  L070: '—', L071: '—', L072: '—', L073: '—', L074: 'D1', L075: 'D1',
+  L077: 'D1', L078: 'D0', L081: '—', L083: '—', L086: 'D1', L089: 'D1',
+  L090: 'D1', L093: 'D1', L094: 'D1', L097: 'D1', L098: 'D1', L099: 'D1',
+  L100: 'D1', L101: 'D1',
+};
+
+/** "L004/L034" → "L004 D1 · L034 D2"; entregas sem código (parceria, fora) ficam vazias. */
+export const niveisDe = (entrega: string): string =>
+  (entrega.match(/L\d{3}/g) ?? []).map((c) => `${c} ${AGIL_NIVEIS[c] ?? '—'}`).join(' · ');
 
 export const AGIL_TEMAS: Tema[] = [
   // Núcleo: processo legislativo
@@ -119,7 +141,7 @@ export const AGIL_TEMAS: Tema[] = [
 
 const COMPILED = AGIL_TEMAS.map((t) => ({ t, re: new RegExp(t.pattern, 'g') }));
 
-export interface TemaHit { id: string; label: string; natureza: Natureza; situacao: Situacao; entrega: string; noObjeto: boolean; mencoes: number }
+export interface TemaHit { id: string; label: string; natureza: Natureza; situacao: Situacao; entrega: string; nivel: string; noObjeto: boolean; mencoes: number }
 export interface AgilFit {
   version: string;
   aderencia: Aderencia;
@@ -163,7 +185,7 @@ export function agilFit(input: AgilInput): AgilFit {
     const h = count(re, head);
     const b = body ? count(re, body) : 0;
     // no objeto basta uma menção; nos documentos, duas (evita citação solta em cláusula padrão)
-    if (h >= 1 || b >= 2) temas.push({ id: t.id, label: t.label, natureza: t.natureza, situacao: t.situacao, entrega: t.entrega, noObjeto: h >= 1, mencoes: h + b });
+    if (h >= 1 || b >= 2) temas.push({ id: t.id, label: t.label, natureza: t.natureza, situacao: t.situacao, entrega: t.entrega, nivel: niveisDe(t.entrega), noObjeto: h >= 1, mencoes: h + b });
   }
   const has = (id: string) => temas.find((x) => x.id === id);
   const of = (n: Natureza) => temas.filter((x) => x.natureza === n);

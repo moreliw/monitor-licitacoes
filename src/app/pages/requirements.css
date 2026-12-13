@@ -1,0 +1,25 @@
+.roadmap-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; padding: 15px 20px; margin-bottom: 18px; }
+.roadmap-filters select { min-width: 132px; }
+.roadmap-filters .switch { min-height: 34px; }
+.roadmap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; align-items: start; }
+.priority-list { list-style: none; margin: 0; padding: 4px 20px; }
+.priority-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.priority-list li:last-child { border-bottom: 0; }
+.priority-stat { min-width: 105px; display: grid; justify-items: end; gap: 3px; }
+.ideal-group h3 { margin-bottom: 7px; }
+.ideal-group .badge { height: auto; min-height: 22px; white-space: normal; }
+.demand-search { width: min(100%, 255px); }
+.demand-search input { width: 100%; }
+.demand-list details + details { border-top: 1px solid var(--border); }
+.demand-list summary { cursor: pointer; display: grid; gap: 14px; grid-template-columns: minmax(175px, 2fr) minmax(70px, 1.3fr) 72px minmax(90px, max-content); align-items: center; padding: 10px 20px; }
+.demand-list summary:hover { background: var(--surface-2); }
+.demand-label, .demand-number { display: grid; min-width: 0; }
+.demand-label small, .demand-number small { color: var(--muted); font-size: 12px; }
+.demand-number { text-align: right; font-variant-numeric: tabular-nums; }
+.demand-track { border-radius: 6px; height: 7px; background: var(--surface-3); overflow: hidden; }
+.demand-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.demand-detail { padding: 3px 20px 13px; color: var(--text-2); }
+.demand-detail ul { margin-top: 5px; padding-left: 20px; }
+.roadmap-source { color: var(--muted); font-size: 12px; margin-top: 12px; }
+@media (max-width: 960px) { .roadmap-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 690px) { .demand-list summary { grid-template-columns: minmax(0, 1fr) 68px max-content; gap: 8px; } .demand-track { display: none; } }

@@ -129,7 +129,7 @@ export function getOpportunity(store: Store, id: number): Row | null {
     detail: full,
     classification: cls ? { ...cls, evidences: JSON.parse(cls.evidences) } : null,
     items: db.all('SELECT * FROM items WHERE procurement_id=? ORDER BY numero_item', id),
-    documents: db.all('SELECT id, sequencial, titulo, tipo_nome, url, data_publicacao, ativo, status, error, sha256, bytes, version, text_status, pages, fetched_at, priority FROM documents WHERE procurement_id=? ORDER BY priority DESC, sequencial', id),
+    documents: db.all('SELECT id, sequencial, titulo, tipo_nome, url, data_publicacao, ativo, status, error, sha256, bytes, version, text_status, pages, fetched_at, priority, external_source FROM documents WHERE procurement_id=? ORDER BY priority DESC, sequencial', id),
     events: db.all('SELECT id, type, payload, silent, created_at FROM events WHERE procurement_id=? ORDER BY id DESC', id)
       .map((e) => ({ ...e, text: store.EVENT_TEXT[e.type] ?? e.type, payload: JSON.parse(e.payload) })),
     snapshots: db.all('SELECT captured_at, source, fields FROM snapshots WHERE procurement_id=? ORDER BY id DESC LIMIT 30', id).map((s) => ({ ...s, fields: JSON.parse(s.fields) })),

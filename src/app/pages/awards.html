@@ -1,0 +1,95 @@
+<header class="page-head">
+  <div class="titles">
+    <h1>Licitações fechadas</h1>
+    <p>Resultados de software de processo legislativo, gestão legislativa e tramitação de proposições.</p>
+  </div>
+  <div class="actions">
+    <button type="button" (click)="sync()" [disabled]="busy() || !api.available || !api.online()"><app-icon name="refresh" /> Buscar histórico no PNCP</button>
+  </div>
+</header>
+
+@if (error()) { <div class="banner bad" role="alert">{{ error() }} <button type="button" class="sm" (click)="change(page)">Tentar novamente</button></div> }
+
+@if (data(); as result) {
+  <section class="kpis archive-kpis" aria-label="Indicadores dos resultados filtrados">
+    <div class="kpi"><span class="k-label">Com homologação</span><strong class="k-value">{{ integer(result['confirmed']) }}</strong><span class="k-sub">No recorte exibido</span></div>
+    <div class="kpi"><span class="k-label">Total homologado</span><strong class="k-value">{{ money(result['totalCents']) }}</strong><span class="k-sub">{{ integer(result['reportedValues']) }} com total publicado</span></div>
+    <div class="kpi"><span class="k-label">Mediana por licitação</span><strong class="k-value">{{ money(result['median']) }}</strong><span class="k-sub">Entre os totais publicados</span></div>
+    <div class="kpi"><span class="k-label">Fornecedores vencedores</span><strong class="k-value">{{ integer(result['suppliers']) }}</strong><span class="k-sub">Identificados nos itens publicados</span></div>
+  </section>
+}
+
+<section class="card" aria-labelledby="results-heading" [attr.aria-busy]="pending()">
+  <div class="card-head">
+    <div class="grow"><h2 id="results-heading">Resultados do PNCP</h2><p>{{ integer(data()?.['total']) }} licitações encontradas</p></div>
+    <button class="ghost sm" type="button" (click)="clear()">Limpar filtros</button>
+  </div>
+  <div class="archive-filters">
+    <label class="field archive-search">Buscar
+      <span class="search"><app-icon name="search" [size]="15" /><input type="search" [(ngModel)]="filters.text" (ngModelChange)="change()" placeholder="Órgão, fornecedor ou requisito" maxlength="160" /></span>
+    </label>
+    <label class="field">Situação
+      <select [(ngModel)]="filters.status" (ngModelChange)="change()">
+        <option value="confirmadas">Com homologação</option><option value="todas">Todas as fechadas</option>
+        <option value="homologada">Homologadas</option><option value="parcial">Homologação parcial</option>
+        <option value="aguardando">Sem homologação publicada</option><option value="sem_vencedor">Sem vencedor</option><option value="invalida">Interrompidas</option>
+      </select>
+    </label>
+    <label class="field">Ano do edital<select [(ngModel)]="filters.year" (ngModelChange)="change()"><option [ngValue]="0">Todos</option>@for (year of data()?.['years'] ?? []; track year) { <option [ngValue]="year">{{ year }}</option> }</select></label>
+    <label class="field">UF<select [(ngModel)]="filters.uf" (ngModelChange)="change()"><option value="">Todas</option>@for (uf of ufs; track uf) { <option [value]="uf">{{ uf }}</option> }</select></label>
+    <label class="field">Modalidade<select [(ngModel)]="filters.modality" (ngModelChange)="change()"><option [ngValue]="0">Todas</option>@for (modality of modalities; track modality[0]) { <option [ngValue]="+modality[0]">{{ modality[1] }}</option> }</select></label>
+    <label class="field">Ordenar por<select [(ngModel)]="filters.sort" (ngModelChange)="change()"><option value="recentes">Mais recentes</option><option value="maior">Maior valor</option><option value="menor">Menor valor</option></select></label>
+  </div>
+
+  @if (data(); as result) {
+    @if (result['rows'].length) {
+      <div class="table-wrap">
+        <table class="archive-table">
+          <thead><tr><th scope="col">Licitação</th><th scope="col">Fornecedor vencedor</th><th scope="col" class="r">Valor homologado</th><th scope="col">Situação</th></tr></thead>
+          <tbody>
+            @for (r of result['rows']; track r.id) {
+              <tr>
+                <td class="archive-purchase"><a class="record-link" [routerLink]="['/licitacoes-fechadas', r.id]" [queryParams]="detailParams()">{{ r.orgao_nome || r.control_id }}</a>
+                  <div class="muted small">{{ r.modalidade_nome || 'Contratação' }} {{ r.numero_compra || r.ano }} @if (r.uf) { · {{ r.municipio || r.uf }}{{ r.municipio ? '/' + r.uf : '' }} }</div>
+                  <div class="clamp-2 record-object">{{ r.objeto }}</div>
+                  @if (r.aderencia && fit[r.aderencia] && r.aderencia !== 'fora') { <span class="badge b-neutral">{{ fit[r.aderencia] }}</span> }
+                </td>
+                <td class="archive-supplier">
+                  @if (r.suppliers.length) {
+                    <span class="strong">{{ r.suppliers[0].name || r.suppliers[0].companyId }}</span>
+                    @if (r.suppliers.length > 1) { <div class="muted small">+{{ r.suppliers.length - 1 }} {{ r.suppliers.length === 2 ? 'fornecedor' : 'fornecedores' }}</div> }
+                  } @else { <span class="muted">{{ r.fetched_at ? 'Sem identificação publicada' : 'Detalhes ainda não consultados' }}</span> }
+                </td>
+                <td class="r archive-value"><strong>{{ money(r.totalCents) }}</strong>
+                  @if (r.valor_estimado_cents !== null || r.orcamento_sigiloso) { <div class="muted small">Estimado {{ money(r.valor_estimado_cents, r.orcamento_sigiloso) }}</div> }
+                  @if (r.difference !== null) { <div class="muted small">{{ difference(r.difference) }}</div> }
+                </td>
+                <td class="archive-state"><span class="badge" [class]="status[r.status].tone">{{ r.status === 'invalida' ? r.derived_state : status[r.status].label }}</span>
+                  @if (r.date) { <div class="muted small">Resultado em {{ day(r.date) }}</div> }
+                  @else if (r.encerramento_utc) { <div class="muted small">Prazo até {{ day(r.encerramento_utc) }}</div> }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="archive-footer">
+        <span>{{ (result['page'] - 1) * result['pageSize'] + 1 }}–{{ (result['page'] - 1) * result['pageSize'] + result['rows'].length }} de {{ integer(result['total']) }}</span>
+        <div class="row">
+          <button class="sm" type="button" [disabled]="result['page'] <= 1" (click)="change(result['page'] - 1)"><app-icon name="chevronLeft" /> Anterior</button>
+          <button class="sm" type="button" [disabled]="result['page'] * result['pageSize'] >= result['total']" (click)="change(result['page'] + 1)">Próxima <app-icon name="chevronRight" /></button>
+        </div>
+      </div>
+    } @else {
+      <div class="empty"><span class="e-icon"><app-icon name="search" /></span><h3>Nenhuma licitação neste recorte</h3><p>Altere a situação ou limpe os filtros. Use a busca no PNCP para ampliar o histórico local.</p></div>
+    }
+  } @else if (!error()) {
+    <div class="empty" role="status">{{ api.available ? 'Consultando o acervo local…' : 'O histórico fica disponível no aplicativo para Windows.' }}</div>
+  }
+</section>
+
+<p class="archive-source" role="status">
+  A seleção exige software de processo legislativo no objeto ou em um item publicado. Valores globais podem incluir outros componentes do edital.
+  @if (data()?.['jobs']?.['pending']) { <strong>{{ integer(data()?.['jobs']?.['pending']) }} consultas na fila.</strong> }
+  @if (data()?.['jobs']?.['errors']) { <strong>Há consultas com erro. Acompanhe em <a routerLink="/fontes">Fontes e sincronização</a>.</strong> }
+</p>

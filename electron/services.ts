@@ -5,6 +5,7 @@ import { SettingsStore } from './settings.ts';
 import { Store } from './store.ts';
 import { HttpClient } from './http.ts';
 import { PncpConnector } from './pncp.ts';
+import { OriginPortal } from './origin.ts';
 import { SyncEngine, type SyncProgress } from './sync.ts';
 import { DocPipeline } from './docs.ts';
 import { dailyBackup, latestBackup } from './backup.ts';
@@ -69,8 +70,9 @@ export function createServices(dataDir: string, emit?: (p: SyncProgress) => void
     onAttempt: (i) => engine?.logHttp(i),
   });
   const connector = new PncpConnector(http);
-  const docs = new DocPipeline(store, connector, path.join(dataDir, 'anexos'));
-  engine = new SyncEngine({ store, connector, docs, emit });
+  const origin = new OriginPortal(http);
+  const docs = new DocPipeline(store, connector, path.join(dataDir, 'anexos'), undefined, origin);
+  engine = new SyncEngine({ store, connector, awards: connector, origin, docs, emit });
   engine.recoverStale();
   // execuções interrompidas pelo fechamento do app não ficam presas como "executando"
   db.run("UPDATE sync_runs SET status='interrompido', finished_at=COALESCE(finished_at, started_at) WHERE status='executando'");

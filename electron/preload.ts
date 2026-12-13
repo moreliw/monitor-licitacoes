@@ -19,6 +19,8 @@ const api = {
   docs: { refresh: call('docs:refresh'), view: call('docs:view'), save: call('docs:save'), saveAll: call('docs:saveAll') },
   update: { state: call('update:state'), check: call('update:check'), install: call('update:install'), openRelease: call('update:openRelease') },
   market: { overview: call('market:overview'), list: call('market:list'), export: call('market:export'), backfill: call('market:backfill') },
+  awards: { list: call('awards:list'), get: call('awards:get'), sync: call('awards:sync'), refresh: call('awards:refresh'),
+    readSession: call('awards:readSession'), readOrigin: call('awards:readOrigin'), requirements: call('awards:requirements') },
   open: call('shell:open'),
   info: call('app:info'),
   on(event: (typeof EVENTS)[number], cb: (payload: unknown) => void): () => void {

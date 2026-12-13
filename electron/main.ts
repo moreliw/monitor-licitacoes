@@ -12,6 +12,8 @@ import { selfTest } from './selftest.ts';
 import { Updater } from './updater.ts';
 import { APP_ID, REPO, appVersion, versionsDir } from './version.ts';
 import { afterNotificationShown, isInstalled, isPortableRun, offerInstall, refreshInstallation, runUninstall } from './install.ts';
+import { getAward, getMinutesFile, listAwards, type AwardFilter } from './awards.ts';
+import { requirementsOverview } from './requirements.ts';
 
 const APP_ORIGIN = 'app://local/';
 const UI_DIR = path.join(__dirname, '..', 'dist', 'monitor-licitacoes', 'browser');
@@ -63,7 +65,7 @@ function applyTaskbarIdentity(w: BrowserWindow): void {
   } catch { /* só afeta o ícone da barra de tarefas */ }
 }
 
-function openPdfViewer(file: string, title: string): BrowserWindow {
+function openPdfViewer(file: string, title: string, page?: number): BrowserWindow {
   // abre no mesmo monitor da janela principal, centralizado
   const area = screen.getDisplayMatching(win && !win.isDestroyed() ? win.getBounds() : { x: 0, y: 0, width: 1, height: 1 }).workArea;
   const width = Math.min(1120, area.width), height = Math.min(900, area.height);
@@ -80,7 +82,7 @@ function openPdfViewer(file: string, title: string): BrowserWindow {
   });
   v.webContents.on('will-navigate', (e, url) => { if (url !== target) e.preventDefault(); });
   v.on('page-title-updated', (e) => { e.preventDefault(); v.setTitle(title); });
-  void v.loadURL(target);
+  void v.loadURL(page ? `${target}#page=${page}` : target);
   return v;
 }
 
@@ -247,6 +249,45 @@ function registerIpc(): void {
   handle('opps:list', (a) => listOpportunities(store, sanitizeFilter(a)));
   handle('opps:stats', () => opportunityStats(store));
   handle('opps:get', (id) => { if (!isId(id)) throw new Error('id inválido'); return getOpportunity(store, id); });
+  handle('awards:list', (a) => {
+    const f: AwardFilter = {};
+    if (typeof a?.text === 'string') f.text = a.text.slice(0, 160);
+    if (typeof a?.uf === 'string' && /^[A-Z]{2}$/.test(a.uf)) f.uf = a.uf;
+    if (Number.isInteger(a?.year) && a.year >= 2021 && a.year <= 2100) f.year = a.year;
+    if ([4, 5, 6, 7, 8, 9].includes(a?.modality)) f.modality = a.modality;
+    if (['confirmadas', 'todas', 'homologada', 'parcial', 'aguardando', 'sem_vencedor', 'invalida'].includes(a?.status)) f.status = a.status;
+    if (['recentes', 'maior', 'menor'].includes(a?.sort)) f.sort = a.sort;
+    if (isId(a?.page)) f.page = Math.min(100000, a.page);
+    return listAwards(store, f);
+  });
+  handle('awards:get', (id) => { if (!isId(id)) throw new Error('id inválido'); return getAward(store, id); });
+  handle('awards:requirements', (a) => requirementsOverview(store, {
+    year: Number.isInteger(a?.year) && a.year >= 2021 && a.year <= 2100 ? a.year : undefined,
+    uf: typeof a?.uf === 'string' && /^[A-Z]{2}$/.test(a.uf) ? a.uf : undefined,
+    detailed: a?.detailed === true,
+  }));
+  handle('awards:sync', () => {
+    engine.planAwardSearch(true);
+    void runSync('histórico de licitações', true);
+    return true;
+  });
+  handle('awards:refresh', (id) => {
+    if (!isId(id) || !engine.queueAward(id, true)) throw new Error('Contratação não encontrada');
+    engine.queueOrigin(id, true);
+    void runSync('resultado da contratação', true);
+    return true;
+  });
+  handle('awards:readSession', (id) => {
+    if (!isId(id)) throw new Error('id inválido');
+    const count = engine.queueSessionDocuments(id);
+    if (count) void runSync('leitura de atas da sessão', true);
+    return count;
+  });
+  handle('awards:readOrigin', (id) => {
+    if (!isId(id) || !engine.queueOrigin(id, true)) return false;
+    void runSync('consulta do portal de origem', true);
+    return true;
+  });
   handle('opps:excerpts', (a) => searchDocumentExcerpts(store, a.id, str(a.q, 100)));
 
   // ---------- editais: listar, visualizar e baixar ----------
@@ -258,11 +299,13 @@ function registerIpc(): void {
     store.saveDocuments(id, docs);
     return docs.length;
   });
-  handle('docs:view', async (docId) => {
+  handle('docs:view', async (request) => {
+    const docId = typeof request === 'number' ? request : request?.id;
+    const page = typeof request === 'object' && isId(request?.page) && request.page <= 2000 ? request.page : undefined;
     if (!isId(docId)) throw new Error('id inválido');
     const f = await svc.docs.ensureLocal(docId);
     if (f.kind !== 'pdf') return { ok: false, reason: `Este arquivo é ${f.ext.toUpperCase()}, não PDF. Use “Baixar”.` };
-    openPdfViewer(f.path, f.fileName);
+    openPdfViewer(f.path, f.fileName, page);
     return { ok: true };
   });
   handle('docs:save', async (docId) => {
@@ -401,6 +444,11 @@ function registerIpc(): void {
     }
     if (!isId(a?.id)) throw new Error('id inválido');
     if (a.kind === 'doc') url = db.get<{ url: string }>('SELECT url FROM documents WHERE id=?', a.id)?.url ?? null;
+    else if (a.kind === 'origin-session') url = db.get<{ url: string }>('SELECT url FROM dispute_origins WHERE procurement_id=?', a.id)?.url ?? null;
+    else if (a.kind === 'ata') {
+      if (!isId(a.sequence) || !isId(a.documentId)) throw new Error('Documento inválido');
+      url = getMinutesFile(store, a.id, a.sequence, a.documentId);
+    }
     else {
       const col = a.kind === 'pncp' ? 'link_pncp' : a.kind === 'origem' ? 'link_origem' : a.kind === 'processo' ? 'link_processo' : null;
       if (!col) throw new Error('Tipo de link inválido');
@@ -494,6 +542,7 @@ if (gotLock) {
     registerAppProtocol();
     svc = createServices(app.getPath('userData'), (p) => send('sync:progress', p));
     svc.engine.setHistoricalPaused(!!svc.settings.getRaw('historical_paused'));
+    svc.engine.planAwardSearch();
     updater = new Updater(
       (s) => { send('update:state', s); if (s.status === 'pronto') tray?.setToolTip(`Monitor de Licitações — versão ${s.version} pronta para instalar`); },
       (level, msg) => svc.engine.log(level, msg, { source: 'atualizacao' }),

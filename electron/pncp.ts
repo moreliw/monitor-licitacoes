@@ -1,7 +1,7 @@
 import type {
-  ListPage, ListQuery, NormalizedDocument, NormalizedItem, NormalizedProcurement, ProcurementRef, SourceConnector,
+  AwardConnector, AwardResult, ListPage, ListQuery, NormalizedDocument, NormalizedItem, NormalizedProcurement, ProcessEvent, ProcurementRef, RegisterMinutes, SourceConnector,
 } from './connector.ts';
-import { HttpClient, HttpError, SchemaError } from './http.ts';
+import { HttpClient, HttpError, NotFoundError, SchemaError } from './http.ts';
 import { parseInstant } from './time.ts';
 
 export const PNCP_HOST = 'https://pncp.gov.br';
@@ -45,6 +45,41 @@ export function buildControlId(ref: ProcurementRef): string {
 
 const str = (v: unknown): string | null => (v === null || v === undefined || v === '' ? null : String(v));
 const num = (v: unknown): number | null => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+
+function dateOnly(v: unknown): string | null {
+  const date = typeof v === 'string' ? v.slice(0, 10) : '';
+  return parseInstant(`${date}T12:00:00`) ? date : null;
+}
+
+function sequence(v: unknown, route: string): number {
+  const value = Number(v);
+  if (!Number.isSafeInteger(value) || value < 1) throw new SchemaError('Sequencial ausente ou inválido', route);
+  return value;
+}
+
+function publicList(body: any, route: string): any[] {
+  if (body === null) return [];
+  if (Array.isArray(body)) return body;
+  if (Array.isArray(body?.data)) return body.data;
+  throw new SchemaError('Resposta esperada em formato de lista', route);
+}
+
+function normalizeAward(r: any, item: number): AwardResult {
+  const status = num(r?.situacaoCompraItemResultadoId);
+  const reserve = num(r?.reservaRemanescente?.codigo ?? r?.reservaRemanescenteId);
+  const order = num(r?.ordemClassificacaoSrp);
+  const outcome = status === 2 || r?.dataCancelamento ? 'cancelado'
+    : status !== 1 ? 'outro'
+    : reserve === 2 ? 'remanescente' : reserve === 3 || (order ?? 0) > 1 ? 'reserva' : 'homologado';
+  return {
+    item, sequence: sequence(r?.sequencialResultado, 'resultados'), outcome,
+    supplier: str(r?.nomeRazaoSocialFornecedor),
+    companyId: r?.tipoPessoa === 'PJ' ? normalizeCnpj(r.niFornecedor) : null,
+    supplierSize: str(r?.porteFornecedorNome), status: str(r?.situacaoCompraItemResultadoNome),
+    date: dateOnly(r?.dataResultado), cancellation: str(r?.motivoCancelamento), quantity: str(r?.quantidadeHomologada),
+    unitValue: num(r?.valorUnitarioHomologado), totalCents: toCents(r?.valorTotalHomologado), discount: num(r?.percentualDesconto),
+  };
+}
 
 function sigiloso(r: any): boolean | null {
   const code = num(r.orcamentoSigilosoCodigo);
@@ -122,6 +157,7 @@ export function normalizeItem(r: any): NormalizedItem {
     sigiloso: typeof sig === 'boolean' ? sig : null,
     situacao: str(r.situacaoCompraItemNome),
     categoria: str(r.itemCategoriaNome),
+    criterioJulgamento: str(r.criterioJulgamentoNome),
     infoComplementar: str(r.informacaoComplementar),
   };
 }
@@ -147,7 +183,7 @@ export function safeFileName(name: string | null | undefined, fallback: string):
   return base || fallback;
 }
 
-export class PncpConnector implements SourceConnector {
+export class PncpConnector implements SourceConnector, AwardConnector {
   readonly id = 'pncp';
   readonly label = 'PNCP — Portal Nacional de Contratações Públicas';
   constructor(private http: HttpClient) {}
@@ -219,6 +255,95 @@ export class PncpConnector implements SourceConnector {
     const arr = res.body === null ? [] : Array.isArray(res.body) ? res.body : Array.isArray(res.body?.data) ? res.body.data : null;
     if (arr === null) throw new SchemaError('Resposta de arquivos não é lista', url);
     return arr.map(normalizeDocument);
+  }
+
+  async searchClosed(term: string, page: number, signal?: AbortSignal) {
+    const size = 50;
+    const params = new URLSearchParams({ q: term, tipos_documento: 'edital', ordenacao: '-data', pagina: String(page), tam_pagina: String(size), status: 'encerradas' });
+    const route = '/api/search/';
+    const { body } = await this.http.getJson<any>(`${PNCP_HOST}${route}?${params}`, signal);
+    if (!Array.isArray(body?.items) || !Number.isSafeInteger(body.total)) throw new SchemaError('Busca do PNCP sem lista ou total', route);
+    const records: NormalizedProcurement[] = [];
+    for (const row of body.items) {
+      if (!normalizeCnpj(row?.orgao_cnpj) || !(Number(row?.ano) > 0) || !(Number(row?.numero_sequencial) > 0)) continue;
+      records.push(normalizeProcurement({
+      anoCompra: row.ano, sequencialCompra: row.numero_sequencial, numeroControlePNCP: row.numero_controle_pncp,
+      numeroCompra: row.numero, processo: row.processo, objetoCompra: row.description, informacaoComplementar: row.informacao_complementar,
+      modalidadeId: row.modalidade_licitacao_id, modalidadeNome: row.modalidade_licitacao_nome,
+      modoDisputaNome: row.modo_disputa_nome, tipoInstrumentoConvocatorioNome: row.tipo_nome, srp: row.srp, usuarioNome: row.usuario_nome,
+      amparoLegal: { nome: Array.isArray(row.amparo_legal_nome) ? row.amparo_legal_nome.join(' · ') : row.amparo_legal_nome },
+      situacaoCompraId: row.situacao_id, situacaoCompraNome: row.situacao_nome,
+      valorTotalEstimado: row.valor_total_estimado, valorTotalHomologado: row.valor_total_homologado,
+      orcamentoSigilosoCodigo: row.indicador_orcamento_sigiloso === true ? 2 : row.indicador_orcamento_sigiloso === false ? 1 : null,
+      dataPublicacaoPncp: row.data_publicacao_pncp, dataAtualizacaoGlobal: row.data_atualizacao_pncp,
+      dataAberturaProposta: row.data_inicio_recebimento_propostas || row.data_inicio_vigencia,
+      dataEncerramentoProposta: row.data_fim_recebimento_propostas || row.data_fim_vigencia,
+      linkSistemaOrigem: row.link_sistema_origem, linkProcessoEletronico: row.link_processo_eletronico,
+      orgaoEntidade: { cnpj: row.orgao_cnpj, razaoSocial: row.orgao_nome, esferaId: row.esfera_id, poderId: row.poder_id },
+      unidadeOrgao: { nomeUnidade: row.unidade_nome, codigoUnidade: row.unidade_codigo, ufSigla: row.uf, municipioNome: row.municipio_nome, codigoIbge: row.codigo_ibge },
+      }, route));
+    }
+    if (body.items.length && !records.length) throw new SchemaError('Busca do PNCP sem contratações identificáveis', route);
+    if (page * size >= 10_000 && page * size < body.total) throw new SchemaError('Busca atingiu o limite de resultados do PNCP', route);
+    return { records, hasMore: records.length > 0 && page * size < body.total };
+  }
+
+  async fetchResults(ref: ProcurementRef, item: number, signal?: AbortSignal): Promise<AwardResult[]> {
+    const url = `${PNCP_API}/orgaos/${ref.cnpj}/compras/${ref.ano}/${ref.sequencial}/itens/${item}/resultados`;
+    try {
+      const { body } = await this.http.getJson<any>(url, signal);
+      return publicList(body?.listaResultados ?? body, url).map((r) => normalizeAward(r, item));
+    } catch (error) {
+      if (error instanceof NotFoundError) return [];
+      throw error;
+    }
+  }
+
+  async fetchRegisterMinutes(ref: ProcurementRef, signal?: AbortSignal): Promise<RegisterMinutes[]> {
+    const base = `${PNCP_API}/orgaos/${ref.cnpj}/compras/${ref.ano}/${ref.sequencial}/atas`;
+    const minutes: RegisterMinutes[] = [];
+    for (let page = 1; ; page++) {
+      const { body } = await this.http.getJson<any>(`${base}?pagina=${page}&tamanhoPagina=50`, signal);
+      for (const row of publicList(body, base)) {
+        const seq = sequence(row.sequencialAta, base);
+        const url = `${base}/${seq}/arquivos`;
+        const files = await this.http.getJson<any>(url, signal);
+        minutes.push({
+          sequence: seq, number: str(row.numeroAtaRegistroPreco), controlId: str(row.numeroControlePNCP),
+          signed: dateOnly(row.dataAssinatura), published: dateOnly(row.dataPublicacaoPncp),
+          validFrom: dateOnly(row.dataVigenciaInicio), validUntil: dateOnly(row.dataVigenciaFim), cancelled: row.cancelado === true,
+          files: publicList(files.body, url).map((file) => {
+            const doc = normalizeDocument(file);
+            return { ...doc, url: `${url}/${doc.sequencial}` };
+          }),
+        });
+      }
+      if (page >= Number(body?.totalPaginas ?? 1)) return minutes;
+    }
+  }
+
+  async fetchProcessHistory(ref: ProcurementRef, signal?: AbortSignal): Promise<ProcessEvent[]> {
+    const base = `${PNCP_API}/orgaos/${ref.cnpj}/compras/${ref.ano}/${ref.sequencial}/historico`;
+    const size = 100;
+    const events: ProcessEvent[] = [];
+    let previous = '';
+    for (let page = 1; ; page++) {
+      const { body } = await this.http.getJson<any>(`${base}?pagina=${page}&tamanhoPagina=${size}`, signal);
+      const records = publicList(body, base);
+      if (records.length === 0) return events;
+      const key = JSON.stringify(records);
+      if (key === previous) throw new SchemaError('A paginação do histórico repetiu a página anterior', base);
+      previous = key;
+      for (const r of records) {
+        events.push({ date: parseInstant(r.logManutencaoDataInclusao)?.utc ?? null,
+          action: str(r.tipoLogManutencaoNome), category: str(r.categoriaLogManutencaoNome),
+          reason: str(r.justificativa), publisher: str(r.usuarioNome), item: num(r.itemNumero),
+          result: num(r.itemResultadoSequencial ?? r.itemResultadoNumero), document: num(r.documentoSequencial),
+          documentTitle: str(r.documentoTitulo),
+        });
+      }
+      if (Array.isArray(body) ? records.length < size : page >= Number(body?.totalPaginas ?? page)) return events;
+    }
   }
 
   async fetchModalidades(signal?: AbortSignal) {

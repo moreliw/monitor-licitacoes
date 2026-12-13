@@ -54,6 +54,7 @@ export interface NormalizedItem {
   sigiloso: boolean | null;
   situacao: string | null;
   categoria: string | null;
+  criterioJulgamento?: string | null;
   infoComplementar: string | null;
 }
 
@@ -65,6 +66,53 @@ export interface NormalizedDocument {
   url: string | null;
   dataPublicacao: string | null;
   ativo: boolean;
+}
+
+export interface AwardResult {
+  item: number;
+  sequence: number;
+  supplier: string | null;
+  companyId: string | null;
+  supplierSize: string | null;
+  outcome: 'homologado' | 'cancelado' | 'reserva' | 'remanescente' | 'outro';
+  status: string | null;
+  date: string | null;
+  cancellation: string | null;
+  quantity: string | null;
+  unitValue: number | null;
+  totalCents: number | null;
+  discount: number | null;
+}
+
+export interface RegisterMinutes {
+  sequence: number;
+  number: string | null;
+  controlId: string | null;
+  signed: string | null;
+  published: string | null;
+  validFrom: string | null;
+  validUntil: string | null;
+  cancelled: boolean;
+  files: NormalizedDocument[];
+}
+
+export interface AwardConnector {
+  searchClosed(term: string, page: number, signal?: AbortSignal): Promise<{ records: NormalizedProcurement[]; hasMore: boolean }>;
+  fetchResults(ref: ProcurementRef, item: number, signal?: AbortSignal): Promise<AwardResult[]>;
+  fetchRegisterMinutes(ref: ProcurementRef, signal?: AbortSignal): Promise<RegisterMinutes[]>;
+  fetchProcessHistory(ref: ProcurementRef, signal?: AbortSignal): Promise<ProcessEvent[]>;
+}
+
+export interface ProcessEvent {
+  date: string | null;
+  action: string | null;
+  category: string | null;
+  reason: string | null;
+  publisher: string | null;
+  item: number | null;
+  result: number | null;
+  document: number | null;
+  documentTitle: string | null;
 }
 
 export type ListRoute = 'publicacao' | 'atualizacao' | 'proposta';

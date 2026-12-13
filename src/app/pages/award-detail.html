@@ -1,0 +1,283 @@
+<a class="back-link" routerLink="/licitacoes-fechadas" [queryParams]="returnParams"><app-icon name="chevronLeft" [size]="16" /> Licitações fechadas</a>
+
+@if (data(); as p) {
+  @let detail = p['detail'];
+  <header class="page-head">
+    <div class="titles">
+      <p>{{ detail.modalidade_nome || 'Contratação' }} {{ detail.numero_compra || detail.ano }} @if (detail.uf) { · {{ detail.municipio || detail.uf }}{{ detail.municipio ? '/' + detail.uf : '' }} }</p>
+      <h1>{{ detail.orgao_nome || detail.control_id }}</h1>
+      <div><span class="badge" [class]="status[p['status']].tone">{{ p['status'] === 'invalida' ? detail.derived_state : status[p['status']].label }}</span></div>
+    </div>
+    <div class="actions">
+      <button type="button" (click)="refresh()" [disabled]="requesting() || p['job']?.status === 'executando' || !api.online()"><app-icon name="refresh" />
+        {{ p['job']?.status === 'executando' ? 'Consultando PNCP' : p['job']?.status === 'pendente' ? 'Priorizar consulta' : 'Atualizar dados' }}
+      </button>
+      <button class="primary" type="button" (click)="open('pncp')">Abrir no PNCP <app-icon name="external" /></button>
+    </div>
+  </header>
+
+  @if (error()) { <div class="banner bad" role="alert">{{ error() }}</div> }
+  @if (p['job']?.status === 'erro_permanente' || p['job']?.status === 'erro') {
+    <div class="banner warn" role="status"><app-icon name="alert" /> A consulta ao PNCP encontrou um erro. A tela exibe os dados já disponíveis no acervo.</div>
+  }
+
+  <section class="kpis archive-kpis" aria-label="Resumo da contratação">
+    <div class="kpi"><span class="k-label">Total homologado</span><strong class="k-value">{{ money(p['totalCents']) }}</strong><span class="k-sub">Total informado para a licitação</span></div>
+    <div class="kpi"><span class="k-label">Valor estimado</span><strong class="k-value">{{ money(detail.valor_estimado_cents, detail.orcamento_sigiloso) }}</strong>@if (p['difference'] !== null) { <span class="k-sub">{{ difference(p['difference']) }}</span> }</div>
+    <div class="kpi"><span class="k-label">Valor dos itens com resultado</span><strong class="k-value">{{ p['fetchedAt'] ? money(p['itemsTotal']) : 'Consulta pendente' }}</strong><span class="k-sub">Soma dos resultados vigentes com total informado</span></div>
+    <div class="kpi"><span class="k-label">Última homologação de item</span><strong class="k-value">{{ day(p['date']) }}</strong><span class="k-sub">{{ p['suppliers'].length }} {{ p['suppliers'].length === 1 ? 'fornecedor identificado' : 'fornecedores identificados' }}</span></div>
+  </section>
+
+  <nav class="row process-nav" aria-label="Seções do processo">
+    <button class="sm" type="button" (click)="goTo('award-dispute')">Propostas e lances</button>
+    <button class="sm" type="button" (click)="goTo('award-items')">Resultado por item</button>
+    <button class="sm" type="button" (click)="goTo('award-history')">Histórico do PNCP</button>
+    <button class="sm" type="button" (click)="goTo('award-requirements')">Requisitos</button>
+    <button class="sm" type="button" (click)="goTo('award-documents')">Documentos e atos</button>
+  </nav>
+
+  <div class="stack">
+    <section class="card" aria-labelledby="award-info">
+      <div class="card-head"><h2 id="award-info">Objeto e dados do processo</h2></div>
+      <div class="card-body">
+        <p class="full-object">{{ detail.objeto || 'Objeto não informado no PNCP.' }}</p>
+        @if (detail.info_complementar?.trim()) { <p class="muted full-object">{{ detail.info_complementar }}</p> }
+        <dl class="archive-meta">
+          <div><dt>Identificador PNCP</dt><dd>{{ detail.control_id }}</dd></div>
+          <div><dt>Processo</dt><dd>{{ detail.processo || '—' }}</dd></div>
+          <div><dt>Data de publicação</dt><dd>{{ dateTime(detail.data_publicacao) }}</dd></div>
+          <div><dt>Fim do prazo de propostas</dt><dd>{{ dateTime(detail.encerramento_utc) }}</dd></div>
+          <div><dt>Início do prazo de propostas</dt><dd>{{ dateTime(detail.abertura_utc) }}</dd></div>
+          <div><dt>Modo de disputa</dt><dd>{{ p['process'].disputeMode || '—' }}</dd></div>
+          <div><dt>Instrumento convocatório</dt><dd>{{ p['process'].instrument || '—' }}</dd></div>
+          <div><dt>Amparo legal</dt><dd [title]="p['process'].legalDescription || ''">{{ p['process'].legalBasis || '—' }}</dd></div>
+          @if (p['process'].registerPrices !== null) { <div><dt>Sistema de registro de preços</dt><dd>{{ p['process'].registerPrices ? 'Sim' : 'Não' }}</dd></div> }
+          @if (p['process'].publisher) { <div><dt>Publicador no PNCP</dt><dd>{{ p['process'].publisher }}</dd></div> }
+        </dl>
+        @if (detail.link_origem || detail.link_processo) {
+          <div class="row source-actions">
+            @if (detail.link_origem) { <button type="button" class="sm" (click)="open('origem')">Portal de origem <app-icon name="external" /></button> }
+            @if (detail.link_processo) { <button type="button" class="sm" (click)="open('processo')">Processo eletrônico <app-icon name="external" /></button> }
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="award-dispute">
+      <div class="card-head">
+        <div class="grow"><h2 id="award-dispute">Propostas e lances da sessão</h2><p>Registros coletados nas atas e no portal de origem, com a fonte de cada lance.</p></div>
+        @if (p['sessionDocuments'].length) { <button class="sm" type="button" (click)="indexSession()" [disabled]="indexing()">Priorizar leitura e OCR</button> }
+        @if (p['origin']) { <button class="sm" type="button" (click)="syncOrigin()" [disabled]="originRequesting() || p['origin'].job === 'executando' || !api.online()">Consultar portal agora</button> }
+        @if (detail.link_origem) { <button class="sm" type="button" (click)="open('origem')">Abrir portal da disputa <app-icon name="external" /></button> }
+      </div>
+      @if (p['origin']; as origin) {
+        <p class="session-note muted">{{ origin.portal }} ·
+          @if (origin.job === 'erro' || origin.job === 'erro_permanente') { O portal não respondeu com um relatório disponível na última tentativa. }
+          @else if (origin.state === 'pendente') { Aguardando a ata final gerada pelo portal. }
+          @else if (origin.state === 'consultado') { Consulta em {{ dateTime(origin.fetchedAt) }}. }
+          @else if (origin.state === 'sem_relatorio') { Consulta concluída sem ata pública acessível. }
+          @else if (origin.state === 'indisponivel') { O portal ainda não disponibilizou a ata. Use Consultar portal agora para tentar de novo. }
+          @else { Consulta automática pendente. }
+        </p>
+      } @else if (detail.link_origem) {
+        <p class="session-note muted">Este portal ainda não tem coleta automática. Os anexos do PNCP continuam sendo lidos, inclusive por OCR.</p>
+      }
+      @if (sessionNotice()) { <p class="session-note" role="status">{{ sessionNotice() }}</p> }
+      @if (p['bids'].length) {
+        <div class="session-tools">
+          <label class="field">Item ou lote<select [ngModel]="selectedItem()" (ngModelChange)="filterBids($event)">
+            <option [ngValue]="null">Todos</option>@for (item of bidItems(); track item) { <option [ngValue]="item">{{ item }}</option> }
+          </select></label>
+          <span class="muted small">{{ filteredBids().length }} registros nesta seleção</span>
+        </div>
+        <div class="table-wrap">
+          <table class="session-table"><thead><tr><th scope="col">Data e hora</th><th scope="col">Item/lote</th><th scope="col">Fornecedor</th><th scope="col" class="r">Valor ofertado</th><th scope="col">Situação</th><th scope="col">Fonte</th></tr></thead>
+            <tbody>
+              @for (bid of paged(filteredBids(), bidPage()); track $index) {
+                <tr>
+                  <td class="nowrap">{{ publishedTime(bid['occurredAt']) }}</td>
+                  <td><span [title]="bid['itemLabel'] || ''">{{ bid['item'] ?? '—' }}</span></td>
+                  <td>{{ bid['supplier'] || bid['companyId'] || 'Sem identificação' }} @if (bid['supplier'] && bid['companyId']) { <div class="muted small">{{ bid['companyId'] }}</div> }</td>
+                  <td class="r nowrap"><strong>{{ bid['unit'] === '%' ? bid['amount'] + '%' : 'R$ ' + bid['amount'] }}</strong><div class="muted small">{{ bidTypes[bid['kind']] }}</div></td>
+                  <td>{{ bid['status'] || '—' }}</td>
+                  <td>
+                    <div class="source-name">{{ bid['source'] }} @if (bid['ocr']) { <span class="badge b-warn">OCR</span> }</div>
+                    @if (bid['documentId']) { <button class="ghost sm" type="button" (click)="viewDocument(bid['documentId'], bid['page'])">Ata · p. {{ bid['page'] }}</button> }
+                    @else { <button class="ghost sm" type="button" (click)="open('origin-session')">Publicação <app-icon name="external" [size]="12" /></button> }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (filteredBids().length > pageSize) {
+          <div class="archive-footer"><span>Página {{ bidPage() }} de {{ pages(filteredBids().length) }}</span><div class="row">
+            <button class="sm" type="button" [disabled]="bidPage() <= 1" (click)="bidPage.update(stepBack)">Anterior</button><button class="sm" type="button" [disabled]="bidPage() * pageSize >= filteredBids().length" (click)="bidPage.update(stepForward)">Próxima</button>
+          </div></div>
+        }
+      } @else {
+        <p class="session-note muted">
+          @if (p['sessionDocuments'].length) { Nenhuma linha de lance foi identificada até agora. A ata original e o texto reconhecido ficam disponíveis abaixo conforme a leitura avança. }
+          @else { Nenhuma ata de sessão foi localizada nos anexos do PNCP. Consulte o portal da disputa, quando disponível. }
+        </p>
+      }
+      @if (p['sessionDocuments'].length) {
+        <div class="session-files row" aria-label="Arquivos da sessão">
+          @for (doc of p['sessionDocuments']; track doc.id) {
+            <button class="sm" type="button" (click)="viewDocument(doc.id)"><app-icon name="file" /> {{ doc.displayTitle }} @if (doc.text_status === 'imagem') { · PDF digitalizado }</button>
+          }
+        </div>
+      }
+      @if (p['sessionMessages'].length) {
+        <details class="process-messages">
+          <summary>Mensagens publicadas na ata ({{ p['sessionMessages'].length }})</summary>
+          <div class="process-log">
+            @for (msg of paged(p['sessionMessages'], messagePage()); track $index) {
+              <div class="process-entry"><time>{{ publishedTime(msg['occurredAt']) }}</time><p><strong>{{ msg['author'] }}</strong> {{ msg['text'] }}</p>
+                @if (msg['documentId']) { <button class="ghost sm" type="button" (click)="viewDocument(msg['documentId'], msg['page'])">Ata · p. {{ msg['page'] }}</button> }
+                @else { <button class="ghost sm" type="button" (click)="open('origin-session')">{{ msg['source'] }}</button> }
+              </div>
+            }
+          </div>
+          @if (p['sessionMessages'].length > pageSize) { <div class="archive-footer"><span>Página {{ messagePage() }} de {{ pages(p['sessionMessages'].length) }}</span><div class="row"><button class="sm" type="button" [disabled]="messagePage() <= 1" (click)="messagePage.update(stepBack)">Anterior</button><button class="sm" type="button" [disabled]="messagePage() * pageSize >= p['sessionMessages'].length" (click)="messagePage.update(stepForward)">Próxima</button></div></div> }
+        </details>
+      }
+      @if (p['ocrPages'].length) {
+        <details class="process-messages">
+          <summary>Texto reconhecido por OCR ({{ p['ocrPages'].length }} páginas)</summary>
+          <p class="session-note muted">Texto extraído de imagens. Confirme valores ou nomes ambíguos na imagem original.</p>
+          @for (scanned of paged(p['ocrPages'], ocrPage()); track $index) {
+            <details class="ocr-transcript">
+              <summary>{{ scanned['title'] }} · página {{ scanned['page'] }}</summary>
+              <pre>{{ scanned['text'] }}</pre>
+            </details>
+          }
+          @if (p['ocrPages'].length > pageSize) { <div class="archive-footer"><span>Página {{ ocrPage() }} de {{ pages(p['ocrPages'].length) }}</span><div class="row"><button class="sm" type="button" [disabled]="ocrPage() <= 1" (click)="ocrPage.update(stepBack)">Anterior</button><button class="sm" type="button" [disabled]="ocrPage() * pageSize >= p['ocrPages'].length" (click)="ocrPage.update(stepForward)">Próxima</button></div></div> }
+        </details>
+      }
+    </section>
+
+    <section class="card" aria-labelledby="award-items">
+      <div class="card-head"><div><h2 id="award-items">Itens, fornecedores e valores</h2><p>Preços e quantidades homologados por item. Fornecedores de reserva aparecem com a situação publicada.</p></div></div>
+      @if (p['items'].length) {
+        <div class="table-wrap">
+          <table class="items-table">
+            <thead><tr><th scope="col">Item e especificação</th><th scope="col">Fornecedor e resultado</th><th scope="col" class="r">Unitário homologado</th><th scope="col" class="r">Total homologado</th></tr></thead>
+            <tbody>
+              @for (item of p['items']; track item.numero_item) {
+                @let entries = p['resultsByItem'][item.numero_item] || [];
+                <tr>
+                  <td>
+                    <div class="strong">Item {{ item.numero_item }} @if (item.situacao) { <span class="badge b-neutral item-state">{{ item.situacao }}</span> }</div>
+                    <div class="item-description">{{ item.descricao || 'Descrição não publicada' }}</div>
+                    @if (item.info_complementar?.trim()) { <div class="muted item-description">{{ item.info_complementar }}</div> }
+                    <div class="muted small">{{ item.quantidade || '—' }} {{ item.unidade_medida }} · Estimado {{ money(item.valor_total_cents, item.sigiloso) }}</div>
+                    @if (item.criterio_julgamento) { <div class="muted small">Critério de julgamento · {{ item.criterio_julgamento }}</div> }
+                  </td>
+                  <td colspan="3" class="result-cell">
+                    @for (r of entries; track r.sequence) {
+                      <div class="item-result">
+                        <div>
+                          <span class="badge" [class]="r.outcome === 'homologado' ? 'b-ok' : r.outcome === 'cancelado' ? 'b-bad' : 'b-neutral'">{{ outcomes[r.outcome] }}</span>
+                          <div class="strong supplier-name">{{ r.supplier || 'Fornecedor não identificado' }}</div>
+                          @if (r.companyId || r.supplierSize) { <div class="muted small">{{ r.companyId }} {{ r.supplierSize }}</div> }
+                          @if (r.date) { <div class="muted small">{{ day(r.date) }}</div> }
+                          @if (r.cancellation) { <p class="muted small">{{ r.cancellation }}</p> }
+                        </div>
+                        <div class="item-number">{{ unitMoney(r.unitValue) }}@if (r.quantity !== null) { <div class="muted small">Qtd. {{ r.quantity }}</div> }</div>
+                        <div class="item-number"><strong>{{ money(r.totalCents) }}</strong>@if (r.discount > 0) { <div class="muted small">{{ r.discount }}% de desconto</div> }</div>
+                      </div>
+                    } @empty { <p class="muted result-empty">{{ p['fetchedAt'] ? 'Resultado do item não localizado no PNCP.' : 'Resultado do item ainda não consultado.' }}</p> }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else { <div class="card-body muted">{{ p['fetchedAt'] ? 'O PNCP não retornou itens para esta contratação.' : 'Aguardando consulta dos itens no PNCP.' }}</div> }
+    </section>
+
+    <section class="card" aria-labelledby="award-history">
+      <div class="card-head"><div><h2 id="award-history">Histórico oficial no PNCP</h2><p>Publicações, retificações e registros de resultados, com justificativas quando informadas.</p></div></div>
+      @if (p['historyEvents'].length) {
+        <div class="process-log">
+          @for (event of paged(p['historyEvents'], historyPage()); track $index) {
+            <div class="process-entry history-entry">
+              <time>{{ dateTime(event['date']) }}</time>
+              <div><strong>{{ event['action'] || 'Registro' }} @if (event['category']) { · {{ event['category'] }} }</strong>
+                <div class="muted small">@if (event['item']) { Item {{ event['item'] }} · } @if (event['result']) { Resultado {{ event['result'] }} · } {{ event['publisher'] }}</div>
+                @if (event['localDocumentId']) { <button class="ghost sm source-document" type="button" (click)="viewDocument(event['localDocumentId'])">{{ event['documentTitle'] || 'Consultar documento' }}</button> }
+                @else if (event['documentTitle']) { <p class="small">{{ event['documentTitle'] }}</p> }
+                @if (event['reason']?.trim()) { <p>{{ event['reason'] }}</p> }
+              </div>
+            </div>
+          }
+        </div>
+        @if (p['historyEvents'].length > pageSize) { <div class="archive-footer"><span>Página {{ historyPage() }} de {{ pages(p['historyEvents'].length) }}</span><div class="row"><button class="sm" type="button" [disabled]="historyPage() <= 1" (click)="historyPage.update(stepBack)">Anterior</button><button class="sm" type="button" [disabled]="historyPage() * pageSize >= p['historyEvents'].length" (click)="historyPage.update(stepForward)">Próxima</button></div></div> }
+      } @else { <p class="session-note muted">{{ p['historyFetchedAt'] ? 'O PNCP não retornou eventos para este processo.' : 'A consulta do histórico oficial está pendente.' }}</p> }
+    </section>
+
+    <section class="card" aria-labelledby="award-requirements">
+      <div class="card-head"><div><h2 id="award-requirements">Requisitos identificados</h2><p>Temas encontrados no objeto, nos itens e nos anexos com texto disponível.</p></div></div>
+      <div class="card-body stack">
+        @if (p['agil']?.temas?.length) {
+          <ul class="requirement-list" aria-label="Temas da contratação">
+            @for (theme of p['agil'].temas; track theme.id) { <li><span class="badge b-neutral" [title]="theme.noObjeto ? 'Identificado no objeto' : 'Identificado nos itens ou anexos'">{{ theme.label }}</span></li> }
+          </ul>
+        } @else { <p class="muted">Nenhum tema foi identificado automaticamente. Consulte as especificações dos itens e os anexos oficiais.</p> }
+        <form class="row" (ngSubmit)="find()">
+          <label class="field grow">Pesquisar nos documentos
+            <span class="search"><app-icon name="search" [size]="15" /><input type="search" name="requisito" [(ngModel)]="search" placeholder="Ex. assinatura digital, prazo ou prova de conceito" maxlength="100" /></span>
+          </label>
+          <button class="search-submit" type="submit" [disabled]="search.trim().length < 3">Pesquisar trechos</button>
+        </form>
+        @if (excerpts(); as hits) {
+          <div class="excerpts" aria-live="polite">
+            @for (hit of hits; track hit.document_id + ':' + hit.page) {
+              <article><div class="row"><strong>{{ hit.titulo || 'Documento' }} · página {{ hit.page }}</strong><button class="ghost sm right" type="button" (click)="viewDocument(hit.document_id, hit.page)">Consultar documento</button></div><p>{{ hit.snippet }}</p></article>
+            } @empty { <p class="muted">O termo não apareceu nos trechos indexados. PDFs digitalizados podem exigir consulta ao arquivo original.</p> }
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="award-documents">
+      <div class="card-head"><div><h2 id="award-documents">Atas e documentos oficiais</h2><p>Edital, termo de referência, atas, atos de homologação e outros arquivos publicados.</p></div></div>
+      <div class="card-body stack">
+        @if (p['minutes'].length) {
+          @for (ata of p['minutes']; track ata.sequence) {
+            <div class="register-minutes">
+              <div class="row">
+                <app-icon name="file" /> <h3>Ata de registro de preços {{ ata.number || ata.sequence }}</h3>
+                @if (ata.cancelled) { <span class="badge b-bad">Cancelada</span> }
+              </div>
+              <div class="muted small">{{ ata.controlId }} @if (ata.signed) { · Assinada em {{ day(ata.signed) }} } @if (ata.published) { · Publicada em {{ day(ata.published) }} }</div>
+              @if (ata.validFrom || ata.validUntil) { <div class="muted small">Vigência de {{ day(ata.validFrom) }} a {{ day(ata.validUntil) }}</div> }
+              @for (file of ata.files; track file.sequencial) {
+                @if (file.ativo) {
+                  <div class="document-row"><div class="grow"><strong>{{ file.titulo || file.tipoNome || 'Arquivo da ata' }}</strong><div class="muted small">{{ file.tipoNome }} @if (file.dataPublicacao) { · {{ dateTime(file.dataPublicacao) }} }</div></div><button class="sm" type="button" (click)="open('ata', id, ata.sequence, file.sequencial)">Abrir arquivo <app-icon name="external" /></button></div>
+                }
+              } @empty { <p class="muted small">Sem arquivos retornados para esta ata.</p> }
+            </div>
+          }
+        }
+        @if (p['activeDocuments'].length) {
+          @for (group of p['documentsByStage']; track group.label) {
+            <div>
+              <h3>{{ group.label }}</h3>
+              @for (doc of group.files; track doc.id) {
+                <div class="document-row">
+                  <div class="grow"><strong>{{ doc.displayTitle }}</strong><div class="muted small">{{ doc.tipo_nome }} @if (doc.data_publicacao) { · {{ dateTime(doc.data_publicacao) }} } @if (doc.text_status === 'imagem') { · PDF digitalizado } @else if (doc.text_status === 'parcial') { · Texto parcial }</div></div>
+                  <button class="sm" type="button" (click)="viewDocument(doc.id)">Consultar <app-icon name="file" /></button>
+                </div>
+              }
+            </div>
+          }
+        } @else if (!p['minutes'].length) { <p class="muted">{{ p['minutesFetchedAt'] ? 'Nenhuma ata ou arquivo ativo localizado no PNCP.' : 'Consulta de atas e documentos pendente.' }}</p> }
+      </div>
+    </section>
+  </div>
+  @if (p['fetchedAt']) { <p class="archive-source">Última consulta de resultados no PNCP em {{ dateTime(p['fetchedAt']) }}.</p> }
+} @else {
+  <div class="card empty" role="status">{{ error() || (loading() ? 'Carregando resultado…' : 'Licitação indisponível no acervo local.') }}</div>
+}

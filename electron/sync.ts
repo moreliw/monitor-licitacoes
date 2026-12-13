@@ -1,12 +1,14 @@
 import type { Row } from './db.ts';
-import type { ListQuery, ListRoute, SourceConnector } from './connector.ts';
+import type { AwardConnector, AwardResult, ListQuery, ListRoute, SourceConnector } from './connector.ts';
 import { CancelledError, HttpError, NotFoundError, SchemaError } from './http.ts';
 import type { Store } from './store.ts';
 import { MAX_DOC_ATTEMPTS, type DocPipeline } from './docs.ts';
 import { dailyBackup } from './backup.ts';
 import { addDaysYmd, daysBetween, eachDay, ymd } from './time.ts';
+import { ARCHIVE_CANDIDATE, HISTORY_TERMS, isArchivedPurchase, saveAwardResults } from './awards.ts';
+import { originProvider, type OriginPortal } from './origin.ts';
 
-export type JobKind = 'discover' | 'update' | 'reconcile' | 'refetch' | 'enrich' | 'doc';
+export type JobKind = 'discover' | 'update' | 'reconcile' | 'refetch' | 'enrich' | 'doc' | 'award-search' | 'award' | 'origin' | 'ocr';
 
 export interface SyncProgress {
   running: boolean;
@@ -34,6 +36,8 @@ export const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 
 export interface SyncDeps {
   store: Store;
   connector: SourceConnector;
+  awards?: AwardConnector;
+  origin?: OriginPortal;
   docs?: DocPipeline | null;
   clock?: () => Date;
   emit?: (p: SyncProgress) => void;
@@ -56,6 +60,7 @@ export class SyncEngine {
   private deadline = Infinity;
   private silent = false;
   private docsThisRun = 0;
+  private ocrRunning = false;
   running = false;
 
   constructor(private deps: SyncDeps) {
@@ -166,6 +171,104 @@ export class SyncEngine {
     this.emit('Carga histórica ' + (paused ? 'pausada' : 'retomada'));
   }
 
+  planAwardSearch(force = false): void {
+    if (!this.deps.awards) return;
+    const cutoff = new Date(this.nowMs() - 7 * 86_400_000).toISOString();
+    this.db.tx(() => {
+      HISTORY_TERMS.forEach((term, index) => {
+        const key = `award-search:${this.connector.id}:${index}`;
+        const previous = this.db.get<Row>('SELECT id, status, finished_at FROM sync_jobs WHERE partition_key=?', key);
+        this.upsertJob('award-search', key, { term }, 4, force || (previous?.finished_at && previous.finished_at < cutoff));
+        if (force && previous && ['erro', 'erro_permanente'].includes(previous.status)) {
+          this.db.run("UPDATE sync_jobs SET status='pendente', attempts=0, last_error=NULL, next_run_at=NULL, updated_at=? WHERE id=?", this.nowIso(), previous.id);
+        }
+      });
+    });
+  }
+
+  queueAward(id: number, force = false): boolean {
+    if (!this.deps.awards || !isArchivedPurchase(this.store, id, this.nowIso())) return false;
+    const key = `award:${this.connector.id}:${id}`;
+    this.upsertJob('award', key, { procurementId: id }, force ? -1 : 2, true);
+    if (force) this.db.run(`UPDATE sync_jobs SET status='pendente', priority=-1, attempts=0, last_error=NULL, next_run_at=NULL, updated_at=?
+      WHERE partition_key=? AND status IN ('pendente','erro','erro_permanente')`, this.nowIso(), key);
+    return true;
+  }
+
+  queueSessionDocuments(id: number): number {
+    if (!this.docs || !isArchivedPurchase(this.store, id, this.nowIso())) return 0;
+    const documents = this.db.all<Row>(`SELECT id FROM documents WHERE procurement_id=? AND ativo=1 AND priority=95
+      AND text_status NOT IN ('ok','parcial','imagem')`, id);
+    this.db.tx(() => {
+      for (const doc of documents) {
+        const key = `doc:${this.connector.id}:${doc.id}`;
+        this.upsertJob('doc', key, { documentId: doc.id }, -1, true);
+        this.db.run(`UPDATE sync_jobs SET status='pendente',priority=-1,next_run_at=NULL,attempts=0,last_error=NULL,updated_at=?
+          WHERE partition_key=? AND status IN ('pendente','erro','erro_permanente')`, this.nowIso(), key);
+      }
+    });
+    return documents.length + this.planOcr(id, true);
+  }
+
+  queueOrigin(id: number, force = false): boolean {
+    if (!this.deps.origin || !isArchivedPurchase(this.store, id, this.nowIso())) return false;
+    const p = this.db.get<Row>('SELECT link_origem FROM procurements WHERE id=?', id);
+    if (!p || !originProvider(p.link_origem)) return false;
+    const key = `origin:${this.connector.id}:${id}`;
+    this.upsertJob('origin', key, { procurementId: id }, force ? -1 : 3, true);
+    if (force) this.db.run(`UPDATE sync_jobs SET status='pendente',priority=-1,next_run_at=NULL,attempts=0,last_error=NULL,updated_at=?
+      WHERE partition_key=? AND status IN ('pendente','erro','erro_permanente')`, this.nowIso(), key);
+    return true;
+  }
+
+  private planOrigins(): void {
+    if (!this.deps.origin) return;
+    const cutoff = new Date(this.nowMs() - 14 * 86_400_000).toISOString();
+    const rows = this.db.all<Row>(`SELECT p.id,p.link_origem FROM procurements p LEFT JOIN award_history a ON a.procurement_id=p.id
+      LEFT JOIN dispute_origins o ON o.procurement_id=p.id
+      LEFT JOIN sync_jobs j ON j.partition_key='origin:' || p.source || ':' || p.id
+      WHERE ${ARCHIVE_CANDIDATE} AND p.link_origem IS NOT NULL AND (j.id IS NULL OR j.status='concluido')
+      AND (o.procurement_id IS NULL OR o.fetched_at < ?) ORDER BY (o.procurement_id IS NULL) DESC,p.data_publicacao DESC`, this.nowIso(), cutoff);
+    this.db.tx(() => { for (const p of rows.filter((p) => originProvider(p.link_origem)).slice(0, 80)) this.queueOrigin(p.id); });
+  }
+
+  private planOcr(procurementId: number | null = null, force = false): number {
+    if (!this.docs) return 0;
+    const rows = this.db.all<Row>(`SELECT d.id FROM documents d JOIN procurements p ON p.id=d.procurement_id
+      LEFT JOIN award_history a ON a.procurement_id=p.id LEFT JOIN sync_jobs j ON j.partition_key='ocr:' || p.source || ':' || d.id
+      WHERE ${ARCHIVE_CANDIDATE} AND d.ativo=1 AND (d.priority>=90 OR LOWER(COALESCE(d.titulo,'')) LIKE '%ata%') AND d.local_path LIKE '%.pdf'
+        AND (? IS NULL OR p.id=?) AND (?=1 OR j.id IS NULL OR j.status='concluido')
+        AND EXISTS (SELECT 1 FROM doc_pages dp WHERE dp.document_id=d.id AND dp.ocr=0 AND length(trim(dp.text))<40)
+      ORDER BY (d.priority=95) DESC,p.data_publicacao DESC LIMIT 80`, this.nowIso(), procurementId, procurementId, Number(force));
+    this.db.tx(() => {
+      for (const doc of rows) {
+        const key = `ocr:${this.connector.id}:${doc.id}`;
+        this.upsertJob('ocr', key, { documentId: doc.id }, force ? -1 : 4, true);
+        if (force) this.db.run(`UPDATE sync_jobs SET status='pendente',priority=-1,next_run_at=NULL,attempts=0,last_error=NULL,updated_at=?
+          WHERE partition_key=? AND status IN ('pendente','erro','erro_permanente')`, this.nowIso(), key);
+      }
+    });
+    return rows.length;
+  }
+
+  private planAwards(): void {
+    if (!this.deps.awards) return;
+    const now = this.nowIso();
+    const recent = new Date(this.nowMs() - 30 * 86_400_000).toISOString();
+    const rows = this.db.all<Row>(`SELECT p.id FROM procurements p LEFT JOIN agil_fit f ON f.procurement_id=p.id
+      LEFT JOIN award_history a ON a.procurement_id=p.id LEFT JOIN award_process h ON h.procurement_id=p.id
+      LEFT JOIN sync_jobs j ON j.partition_key='award:' || p.source || ':' || p.id
+      WHERE ${ARCHIVE_CANDIDATE} AND p.derived_state NOT IN ('Revogada','Anulada','Suspensa','Abertura futura','Recebendo propostas')
+      AND (j.id IS NULL OR j.status='concluido') AND (
+        a.fetched_at IS NULL OR h.fetched_at IS NULL OR p.source_updated_utc > COALESCE(h.source_updated_at,'')
+        OR p.source_updated_utc > COALESCE(a.source_updated_at,'')
+        OR (a.fetched_at < ? AND COALESCE(p.encerramento_utc,p.data_publicacao) > ?)
+      )
+      ORDER BY (a.fetched_at IS NULL) DESC, (p.valor_homologado_cents > 0) DESC, p.data_publicacao DESC LIMIT 150`,
+      now, new Date(this.nowMs() - 86_400_000).toISOString(), recent);
+    this.db.tx(() => { for (const row of rows) this.queueAward(row.id); });
+  }
+
   /** Reconsulta detalhe de oportunidades ativas, acompanhadas ou com prazo próximo. */
   planRefetch(): number {
     const now = this.nowMs();
@@ -203,7 +306,7 @@ export class SyncEngine {
   }
 
   /** Fila separada para anexos prioritários (edital/TR) e revalidação periódica de hash. */
-  planDocs(): number {
+  planDocs(procurementId: number | null = null): number {
     if (!this.docs) return 0;
     // Edital/TR de todo candidato; retificações, ETP e anexos de quem é relevante, acompanhado ou alvo do Ágil.
     // Anexos que o PNCP respondeu como inexistentes voltam à fila no prazo de revalidação (até MAX_DOC_ATTEMPTS).
@@ -212,14 +315,14 @@ export class SyncEngine {
       `SELECT d.id FROM documents d JOIN procurements p ON p.id=d.procurement_id
        LEFT JOIN agil_fit f ON f.procurement_id=p.id
        LEFT JOIN watchlist w ON w.procurement_id=p.id AND w.status!='descartada'
-       WHERE d.ativo=1
-         AND (p.relevance IN ('alta','revisar','pendente') OR w.procurement_id IS NOT NULL OR f.aderencia IN ('nucleo','plenario','compilacao','complemento','condicionada'))
+       WHERE d.ativo=1 AND (? IS NULL OR p.id=?)
+         AND (d.external_source IS NOT NULL OR p.relevance IN ('alta','revisar','pendente') OR w.procurement_id IS NOT NULL OR f.aderencia IN ('nucleo','plenario','compilacao','complemento','condicionada'))
          AND d.priority >= CASE WHEN p.relevance IN ('alta','revisar') OR w.procurement_id IS NOT NULL OR f.aderencia IN ('nucleo','plenario','compilacao') THEN 60 ELSE 90 END
          AND (d.status='pendente'
               OR (d.status='erro' AND d.attempts < ${MAX_DOC_ATTEMPTS} AND d.revalidate_at IS NOT NULL AND d.revalidate_at < ?)
               OR (d.status='baixado' AND d.revalidate_at IS NOT NULL AND d.revalidate_at < ? AND p.derived_state IN ('Abertura futura','Recebendo propostas')))
        ORDER BY (p.derived_state IN ('Abertura futura','Recebendo propostas')) DESC, (w.procurement_id IS NOT NULL) DESC, d.priority DESC, p.relevance_score DESC
-       LIMIT 150`, now, now);
+       LIMIT 150`, procurementId, procurementId, now, now);
     this.db.tx(() => { for (const r of rows) this.upsertJob('doc', `doc:${this.connector.id}:${r.id}`, { documentId: r.id }, 4, true); });
     return rows.length;
   }
@@ -263,6 +366,10 @@ export class SyncEngine {
     try {
       this.recoverStale();
       this.planWindows(!opts.continuation);
+      this.planAwardSearch();
+      this.planAwards();
+      this.planOrigins();
+      this.planOcr();
       this.log('info', `Execução iniciada (${trigger}). Modalidades: ${this.enabledModalidades().join(', ')}.`);
       this.emit();
       await this.drain();
@@ -270,6 +377,9 @@ export class SyncEngine {
       this.finalizeReconcile();
       this.planRefetch();
       this.planEnrichment();
+      this.planAwards();
+      this.planOrigins();
+      this.planOcr();
       this.planDocs();
       await this.drain();
       this.finishCoverage();
@@ -323,11 +433,15 @@ export class SyncEngine {
         case 'refetch': await this.runRefetch(job, params); break;
         case 'enrich': await this.runEnrich(job, params); break;
         case 'doc': await this.runDoc(job, params); break;
+        case 'award-search': await this.runAwardSearch(job, params.term); break;
+        case 'award': await this.runAward(job, params.procurementId); break;
+        case 'origin': await this.runOrigin(job, params.procurementId); break;
+        case 'ocr': await this.runOcr(job, params.documentId); break;
       }
     } catch (e) {
-      if (e instanceof CancelledError) {
+      if (e instanceof CancelledError || this.ctl?.signal.aborted) {
         this.db.run("UPDATE sync_jobs SET status='pendente', updated_at=? WHERE id=?", this.nowIso(), job.id);
-        throw e;
+        throw new CancelledError();
       }
       this.failJob(job, e);
     }
@@ -465,15 +579,126 @@ export class SyncEngine {
 
   private async runDoc(job: Row, params: any): Promise<void> {
     if (!this.docs) { this.db.run("UPDATE sync_jobs SET status='concluido', finished_at=? WHERE id=?", this.nowIso(), job.id); return; }
-    if (this.docsThisRun >= this.store.getSettings().maxDocsPorExecucao) {
+    if (job.priority >= 0 && this.docsThisRun >= this.store.getSettings().maxDocsPorExecucao) {
       // limite de anexos por execução: fica na fila para a próxima
       this.db.run("UPDATE sync_jobs SET status='pendente', next_run_at=?, updated_at=? WHERE id=?", new Date(this.nowMs() + 30 * 60_000).toISOString(), this.nowIso(), job.id);
       return;
     }
     this.docsThisRun++;
     await this.docs.process(params.documentId, this.ctl?.signal);
+    const procurementId = this.db.get<Row>('SELECT procurement_id FROM documents WHERE id=?', params.documentId)?.procurement_id;
+    if (procurementId) this.planOcr(procurementId);
     this.stats.docs++;
     this.db.run("UPDATE sync_jobs SET status='concluido', finished_at=?, updated_at=? WHERE id=?", this.nowIso(), this.nowIso(), job.id);
+    this.stats.jobsDone++;
+  }
+
+  private defer(job: Row, ms: number): void {
+    this.db.run("UPDATE sync_jobs SET status='pendente', next_run_at=?, updated_at=? WHERE id=?", new Date(this.nowMs() + ms).toISOString(), this.nowIso(), job.id);
+  }
+
+  private async runOcr(job: Row, documentId: number): Promise<void> {
+    if (!this.docs) { this.finishAwardJob(job); return; }
+    if (this.ocrRunning) { this.defer(job, 10_000); return; }
+    this.ocrRunning = true;
+    try {
+      const more = await this.docs.readScannedPages(documentId, this.ctl?.signal);
+      if (more) this.defer(job, 1000);
+      else this.finishAwardJob(job);
+    } finally { this.ocrRunning = false; }
+  }
+
+  private async runOrigin(job: Row, id: number): Promise<void> {
+    const p = this.db.get<Row>('SELECT link_origem FROM procurements WHERE id=?', id);
+    if (!p || !this.deps.origin || !originProvider(p.link_origem) || !isArchivedPurchase(this.store, id, this.nowIso())) {
+      this.finishAwardJob(job); return;
+    }
+    const previous = this.db.get<Row>('SELECT report_key FROM dispute_origins WHERE procurement_id=?', id);
+    const session = await this.deps.origin.collect(p.link_origem, previous?.report_key ?? null, this.ctl?.signal);
+    const polls = Number(JSON.parse(job.checkpoint || '{}').polls ?? 0);
+    const waiting = session.state === 'pendente' && polls < 8;
+    const state = session.state === 'pendente' && !waiting ? 'indisponivel' : session.state;
+    this.db.tx(() => {
+      this.store.savePortalDocuments(id, session.portal, session.files);
+      this.db.run(`INSERT INTO dispute_origins (procurement_id,portal,url,fetched_at,state,report_key,messages,bids) VALUES (?,?,?,?,?,?,?,?)
+        ON CONFLICT(procurement_id) DO UPDATE SET portal=excluded.portal,url=excluded.url,fetched_at=excluded.fetched_at,state=excluded.state,
+          report_key=excluded.report_key,messages=excluded.messages,bids=excluded.bids`, id, session.portal, session.url, this.nowIso(), state,
+        session.reportKey, JSON.stringify(session.messages), JSON.stringify(session.bids));
+      if (waiting) {
+        this.db.run('UPDATE sync_jobs SET checkpoint=? WHERE id=?', JSON.stringify({ polls: polls + 1 }), job.id);
+        this.defer(job, 25_000);
+      }
+      else this.finishAwardJob(job);
+    });
+    this.planDocs(id);
+  }
+
+  private async runAwardSearch(job: Row, term: string): Promise<void> {
+    let page = Number(JSON.parse(job.checkpoint || '{}').page ?? 1);
+    for (;;) {
+      if (this.ctl?.signal.aborted) throw new CancelledError();
+      if (this.nowMs() > this.deadline) {
+        this.stats.budgetExhausted = true;
+        this.db.run("UPDATE sync_jobs SET status='pendente', updated_at=? WHERE id=?", this.nowIso(), job.id);
+        return;
+      }
+      const response = await this.deps.awards!.searchClosed(term, page, this.ctl?.signal);
+      this.stats.pages++;
+      this.db.tx(() => {
+        for (const record of response.records) {
+          if (!record.modalidadeId || ![4, 5, 6, 7, 8, 9].includes(record.modalidadeId)) continue;
+          // O índice tem menos campos que o detalhe e pode ficar atrasado em relação à API de consulta.
+          if (this.db.get<Row>('SELECT id FROM procurements WHERE control_id=?', record.controlId)) continue;
+          const result = this.store.upsertProcurement(record, { silent: true, level: 0, route: 'lista' });
+          if (result.created) {
+            this.stats.created++;
+            if (this.db.get<Row>(`SELECT p.id FROM procurements p LEFT JOIN agil_fit f ON f.procurement_id=p.id
+                LEFT JOIN award_history a ON a.procurement_id=p.id WHERE ${ARCHIVE_CANDIDATE} AND p.id=?
+                AND p.derived_state NOT IN ('Revogada','Anulada','Suspensa','Abertura futura','Recebendo propostas')`, this.nowIso(), result.id)) {
+              this.queueAward(result.id);
+            }
+          }
+        }
+        if (response.hasMore) this.db.run('UPDATE sync_jobs SET checkpoint=?, updated_at=? WHERE id=?', JSON.stringify({ page: page + 1 }), this.nowIso(), job.id);
+        else this.finishAwardJob(job);
+      });
+      if (!response.hasMore) return;
+      page++;
+    }
+  }
+
+  private async runAward(job: Row, id: number): Promise<void> {
+    const p = this.db.get<Row>('SELECT * FROM procurements WHERE id=?', id);
+    if (!p || !isArchivedPurchase(this.store, id, this.nowIso())) { this.finishAwardJob(job); return; }
+    const ref = { cnpj: p.cnpj, ano: p.ano, sequencial: p.sequencial };
+    const signal = this.ctl?.signal;
+    const items = await this.connector.fetchItems(ref, signal);
+    this.db.tx(() => {
+      this.store.saveItems(id, items);
+      this.store.reclassify(id, true);
+    });
+    const results: AwardResult[] = [];
+    for (const item of items) results.push(...await this.deps.awards!.fetchResults(ref, item.numeroItem, signal));
+    saveAwardResults(this.store, id, this.nowIso(), p.source_updated_utc, results);
+    const [documents, minutes, history] = await Promise.allSettled([
+      this.connector.fetchDocuments(ref, signal), this.deps.awards!.fetchRegisterMinutes(ref, signal), this.deps.awards!.fetchProcessHistory(ref, signal),
+    ]);
+    this.db.tx(() => {
+      if (documents.status === 'fulfilled') this.store.saveDocuments(id, documents.value, true);
+      if (minutes.status === 'fulfilled') this.db.run('UPDATE award_history SET minutes=?, minutes_fetched_at=? WHERE procurement_id=?', JSON.stringify(minutes.value), this.nowIso(), id);
+      if (history.status === 'fulfilled') this.db.run(`INSERT INTO award_process (procurement_id,history,fetched_at,source_updated_at) VALUES (?,?,?,?)
+        ON CONFLICT(procurement_id) DO UPDATE SET history=excluded.history,fetched_at=excluded.fetched_at,source_updated_at=excluded.source_updated_at`,
+        id, JSON.stringify(history.value), this.nowIso(), p.source_updated_utc);
+      if (!p.processo && !p.last_detail_at) this.upsertJob('refetch', `refetch:${this.connector.id}:${id}`, { procurementId: id }, 4, false);
+    });
+    if (documents.status === 'fulfilled') this.planDocs(id);
+    for (const response of [documents, minutes, history]) if (response.status === 'rejected') throw response.reason;
+    this.finishAwardJob(job);
+  }
+
+  private finishAwardJob(job: Row): void {
+    const now = this.nowIso();
+    this.db.run(`UPDATE sync_jobs SET status='concluido', finished_at=?, updated_at=?, last_error=NULL, attempts=0, next_run_at=NULL, checkpoint='{}' WHERE id=?`, now, now, job.id);
     this.stats.jobsDone++;
   }
 

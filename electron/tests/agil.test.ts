@@ -240,6 +240,7 @@ test('prioridade de anexos: edital, TR, retificação, ETP, anexos e atas', () =
   assert.equal(p('Decisão sobre impugnação nº 1'), 85);
   assert.equal(p('ESTUDO TÉCNICO PRELIMINAR (ETP)'), 80);
   assert.equal(p('ANEXOS_EM_WORD'), 70);
-  assert.equal(p('Ata de julgamento'), 60);
+  assert.equal(p('Ata de julgamento'), 95);
+  assert.equal(p('AtaTotal_379656.pdf'), 95);
   assert.equal(p('Pesquisa de Preço'), 10);
 });

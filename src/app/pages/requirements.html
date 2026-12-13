@@ -1,0 +1,87 @@
+<header class="page-head">
+  <div class="titles"><h1>Requisitos do mercado</h1><p>O que mais aparece nas contratações de software de processo legislativo e onde concentrar a evolução do Ágil.</p></div>
+</header>
+
+@if (error()) { <div class="banner bad" role="alert">{{ error() }} <button class="sm" type="button" (click)="load()">Tentar novamente</button></div> }
+
+<div class="card roadmap-filters" [attr.aria-busy]="busy()">
+  <label class="field">Ano do edital<select [(ngModel)]="year" (ngModelChange)="load()"><option [ngValue]="0">Todos os anos</option>
+    @for (y of data()?.['years'] ?? []; track y) { <option [ngValue]="y">{{ y }}</option> }
+  </select></label>
+  <label class="field">UF<select [(ngModel)]="uf" (ngModelChange)="load()"><option value="">Todas as UFs</option>
+    @for (state of ufs; track state) { <option [value]="state">{{ state }}</option> }
+  </select></label>
+  <label class="switch"><input type="checkbox" [(ngModel)]="detailed" (ngModelChange)="load()" /> Apenas com edital ou TR indexado</label>
+  <button class="ghost sm" type="button" (click)="clear()">Limpar filtros</button>
+</div>
+
+@if (data(); as report) {
+  <section class="kpis roadmap-kpis" aria-label="Cobertura do recorte">
+    <div class="kpi"><span class="k-label">Contratações analisadas</span><strong class="k-value">{{ number(report['sample']) }}</strong><span class="k-sub">{{ number(report['eligible']) }} no recorte antes do filtro de documentos</span></div>
+    <div class="kpi"><span class="k-label">Com edital ou TR indexado</span><strong class="k-value">{{ number(report['read']) }}</strong><span class="k-sub">Cobertura de requisitos detalhados</span></div>
+    <div class="kpi"><span class="k-label">Temas por contratação</span><strong class="k-value">{{ decimal(report['mean']) }}</strong><span class="k-sub">Média de temas aplicáveis ao software</span></div>
+    <div class="kpi"><span class="k-label">Lacunas priorizadas</span><strong class="k-value">{{ number(report['investment'].length) }}</strong><span class="k-sub">Entregas parciais ou em aberto no Ágil</span></div>
+  </section>
+
+  @if (report['sample']) {
+    <div class="roadmap-grid">
+      <section class="card" aria-labelledby="invest-heading">
+        <div class="card-head"><div><h2 id="invest-heading">Onde investir primeiro</h2><p>Frequência observada e situação no Ágil, com peso maior para o fluxo legislativo central.</p></div></div>
+        <ul class="priority-list">
+          @for (row of report['investment']; track row.id) {
+            <li><div class="grow"><strong>{{ row.label }}</strong><div class="muted small">{{ row.delivery }} · {{ number(row.count) }} contratações</div></div>
+              <div class="priority-stat"><strong>{{ percent(row.share) }}</strong><span class="badge" [class]="tone(row.status)">{{ statuses[row.status] }}</span></div></li>
+          } @empty { <li class="muted">Nenhuma lacuna identificada neste recorte.</li> }
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="ideal-heading">
+        <div class="card-head"><div><h2 id="ideal-heading">Perfil de produto</h2><p>Módulos mais frequentes por área. Use o recorte para ajustar o pacote ao mercado atendido.</p></div></div>
+        <div class="card-body stack">
+          @for (group of report['ideal']; track group.title) {
+            @if (group.themes.length) {
+              <div class="ideal-group"><h3>{{ group.title }}</h3><div class="chips">
+                @for (theme of group.themes; track theme.id) { <span class="badge b-neutral" [title]="number(theme.count) + ' contratações'">{{ theme.label }} · {{ percent(theme.share) }}</span> }
+              </div></div>
+            }
+          }
+          @if (report['partners'].length) {
+            <div class="ideal-group"><h3>Componentes para parceria ou integração</h3><div class="chips">
+              @for (theme of report['partners']; track theme.id) { <span class="badge b-neutral">{{ theme.label }} · {{ percent(theme.share) }}</span> }
+            </div></div>
+          }
+        </div>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="demand-heading">
+      <div class="card-head">
+        <div class="grow"><h2 id="demand-heading">Frequência dos requisitos</h2><p>Cada tema conta uma vez por contratação. Abra o tema para consultar exemplos.</p></div>
+        <div class="search demand-search"><app-icon name="search" [size]="15" /><input type="search" [ngModel]="search()" (ngModelChange)="search.set($event)" aria-label="Buscar requisito" placeholder="Buscar requisito" /></div>
+      </div>
+      <div class="demand-list">
+        @for (row of visible(); track row['id']) {
+          <details>
+            <summary>
+              <div class="demand-label"><strong>{{ row['label'] }}</strong><small>{{ categories[row['domain']] }}</small></div>
+              <div class="demand-track" aria-hidden="true"><span [style.width.%]="row['share']"></span></div>
+              <div class="demand-number"><strong>{{ percent(row['share']) }}</strong><small>{{ number(row['count']) }} / {{ number(report['sample']) }}</small></div>
+              <span class="badge" [class]="tone(row['status'])">{{ statuses[row['status']] }}</span>
+            </summary>
+            <div class="demand-detail">
+              <p>{{ number(row['explicit']) }} contratações com menção direta no objeto ou nos itens. As demais menções apareceram no edital ou termo de referência.</p>
+              <ul>
+                @for (example of row['examples']; track example.id) {
+                  <li><a [routerLink]="[example.state === 'Abertura futura' || example.state === 'Recebendo propostas' || example.state === 'Sem prazo confirmado' ? '/oportunidade' : '/licitacoes-fechadas', example.id]">{{ example.orgao }}</a> <span class="muted small">{{ example.control }}</span></li>
+                }
+              </ul>
+            </div>
+          </details>
+        } @empty { <p class="empty">Nenhum tema corresponde à busca.</p> }
+      </div>
+    </section>
+    <p class="roadmap-source">O levantamento usa o objeto, os itens e o texto disponível dos editais e termos de referência do acervo local. As menções são indícios de demanda. A obrigatoriedade precisa ser confirmada no edital. A ordem de investimento pondera a frequência e dá 20% de peso adicional a requisitos do fluxo legislativo central.</p>
+  } @else { <div class="card empty"><h2>Sem contratações neste recorte</h2><p>Altere os filtros ou aguarde a indexação dos documentos.</p></div> }
+} @else if (!error()) {
+  <p class="card empty" role="status">{{ api.available ? 'Calculando o levantamento do acervo…' : 'Abra esta tela no aplicativo do Monitor.' }}</p>
+}

@@ -1,5 +1,8 @@
 import type { Db, Row } from './db.ts';
 import type { NormalizedDocument, NormalizedItem, NormalizedProcurement } from './connector.ts';
+import { legislativeWorkflowSoftware } from './legislative-scope.ts';
+import { procurementDocumentStage } from './dispute.ts';
+import type { OriginFile } from './origin.ts';
 import { classify, normalizeText, DEFAULT_RULES, validateRuleSet, type Classification, type Label, type RuleSet } from './classify.ts';
 import { ACTIVE_STATES, deriveState, type DerivedState } from './states.ts';
 import { SettingsStore, type Settings } from './settings.ts';
@@ -38,7 +41,11 @@ const FINAL_STATES: DerivedState[] = ['Suspensa', 'Revogada', 'Anulada'];
 
 export class Store {
   private rulesCache: RuleSet | null = null;
-  constructor(readonly db: Db, readonly settings: SettingsStore, private clock: Clock = () => new Date()) {}
+  constructor(readonly db: Db, readonly settings: SettingsStore, private clock: Clock = () => new Date()) {
+    db.raw.function('legislative_workflow', { deterministic: true }, (object, item) => Number(legislativeWorkflowSoftware(
+      typeof object === 'string' ? object : null, typeof item === 'string' ? item : null,
+    )));
+  }
 
   now(): string { return this.clock().toISOString(); }
 
@@ -292,9 +299,9 @@ export class Store {
       for (const it of items) {
         this.db.run(
           `INSERT OR REPLACE INTO items (procurement_id, numero_item, descricao, material_ou_servico, quantidade, unidade_medida, valor_unitario,
-             valor_total_cents, sigiloso, situacao, categoria, info_complementar, fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+             valor_total_cents, sigiloso, situacao, categoria, info_complementar, fetched_at, criterio_julgamento) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           procId, it.numeroItem, it.descricao, it.materialOuServico, it.quantidade, it.unidadeMedida, it.valorUnitario, it.valorTotalCents,
-          it.sigiloso === null ? null : it.sigiloso ? 1 : 0, it.situacao, it.categoria, it.infoComplementar, now,
+          it.sigiloso === null ? null : it.sigiloso ? 1 : 0, it.situacao, it.categoria, it.infoComplementar, now, it.criterioJulgamento ?? null,
         );
       }
       this.db.run('UPDATE procurements SET items_fetched_at=? WHERE id=?', now, procId);
@@ -304,11 +311,13 @@ export class Store {
   /** Edital e TR primeiro; depois retificações e respostas, ETP, anexos e atas de julgamento. */
   docPriority(d: { titulo: string | null; tipoNome: string | null }): number {
     const t = `${d.titulo ?? ''} ${d.tipoNome ?? ''}`.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[_\-.]+/g, ' ');
+    if (procurementDocumentStage(`${d.titulo ?? ''} ${d.tipoNome ?? ''}`) === 'Sessão e disputa') return 95;
     if (/edital|aviso de contrata/.test(t)) return 100;
     if (/termo de refer|projeto basico|anexo i\b|\btr\b/.test(t)) return 90;
     if (/retifica|esclarecimento|impugna|resposta|errata|adendo|comunicado/.test(t)) return 85;
     if (/estudo tecnico|\betp\b|\bdfd\b|formalizacao de demanda/.test(t)) return 80;
     if (/anexo|minuta|prova de conceito|roteiro/.test(t)) return 70;
+    if (/adjudic|homolog|habilit|dilig/.test(t)) return 65;
     if (/\bata\b|julgamento|resultado|recurso|contrarraz|parecer|relatorio/.test(t)) return 60;
     return 10;
   }
@@ -325,9 +334,10 @@ export class Store {
     return n;
   }
 
-  saveDocuments(procId: number, docs: NormalizedDocument[]): void {
+  saveDocuments(procId: number, docs: NormalizedDocument[], replaceActive = false): void {
     this.db.tx(() => {
       const now = this.now();
+      if (replaceActive) this.db.run('UPDATE documents SET ativo=0 WHERE procurement_id=? AND ativo=1 AND external_source IS NULL', procId);
       for (const d of docs) {
         this.db.run(
           `INSERT INTO documents (procurement_id, sequencial, titulo, tipo_id, tipo_nome, url, data_publicacao, ativo, priority)
@@ -341,18 +351,32 @@ export class Store {
     });
   }
 
+  savePortalDocuments(procId: number, portal: string, files: OriginFile[]): void {
+    this.db.tx(() => {
+      let sequence = this.db.get<{ n: number }>('SELECT COALESCE(MIN(sequencial),0) AS n FROM documents WHERE procurement_id=? AND external_source IS NOT NULL', procId)!.n;
+      for (const file of files) {
+        this.db.run(`INSERT INTO documents (procurement_id,sequencial,titulo,tipo_nome,url,ativo,priority,external_source)
+          VALUES (?,?,?,?,?,1,95,?) ON CONFLICT(procurement_id,url) WHERE external_source IS NOT NULL DO UPDATE SET titulo=excluded.titulo,ativo=1`,
+          procId, --sequence, file.title, 'Ata da sessão', file.url, portal);
+      }
+    });
+  }
+
   saveDocumentText(docId: number, info: { sha256: string; bytes: number; localPath: string | null; pages: { page: number; text: string }[]; textStatus: string; totalPages: number }): { contentChanged: boolean } {
     return this.db.tx(() => {
       const prev = this.db.get<Row>('SELECT * FROM documents WHERE id=?', docId);
       const changed = !!prev?.sha256 && prev.sha256 !== info.sha256;
       this.db.run(
         `UPDATE documents SET status='baixado', error=NULL, sha256=?, bytes=?, local_path=?, text_status=?, pages=?, fetched_at=?, version=version+?,
-           revalidate_at=? WHERE id=?`,
-        info.sha256, info.bytes, info.localPath, info.textStatus, info.totalPages, this.now(), changed ? 1 : (prev?.version ? 0 : 1),
+         revalidate_at=? WHERE id=?`,
+        info.sha256, info.bytes, info.localPath,
+        prev?.sha256 === info.sha256 && this.db.get('SELECT 1 FROM doc_pages WHERE document_id=? AND ocr=1 LIMIT 1', docId)
+          ? this.db.get<{ text_status: string }>('SELECT text_status FROM documents WHERE id=?', docId)!.text_status : info.textStatus,
+        info.totalPages, this.now(), changed ? 1 : (prev?.version ? 0 : 1),
         new Date(this.clock().getTime() + 7 * 86_400_000).toISOString(), docId,
       );
-      this.db.run('DELETE FROM doc_pages WHERE document_id=?', docId);
-      for (const p of info.pages) this.db.run('INSERT INTO doc_pages (document_id, page, text) VALUES (?,?,?)', docId, p.page, p.text);
+      this.db.run('DELETE FROM doc_pages WHERE document_id=? AND (ocr=0 OR ?=1)', docId, prev?.sha256 !== info.sha256 ? 1 : 0);
+      for (const p of info.pages) this.db.run('INSERT OR IGNORE INTO doc_pages (document_id, page, text) VALUES (?,?,?)', docId, p.page, p.text);
       return { contentChanged: changed };
     });
   }

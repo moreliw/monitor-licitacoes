@@ -49,6 +49,15 @@ cp('node_modules/pdfjs-dist', path.join(bundle, 'node_modules', 'pdfjs-dist'), (
 for (const m of ['@napi-rs/canvas', '@napi-rs/canvas-win32-x64-msvc']) {
   if (fs.existsSync(path.join('node_modules', m))) cp(`node_modules/${m}`, path.join(bundle, 'node_modules', m));
 }
+const runtime = execSync('npm ls --omit=dev --all --parseable', { encoding: 'utf8' }).trim().split(/\r?\n/);
+for (const dir of new Set(runtime)) {
+  const relative = path.relative(root, dir);
+  if (!relative.startsWith(`node_modules${path.sep}`)) continue;
+  const target = path.join(bundle, relative);
+  if (fs.existsSync(target)) continue;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.cpSync(dir, target, { recursive: true, filter: (file) => !file.includes(`${path.sep}4.0.0${path.sep}`) });
+}
 fs.writeFileSync(path.join(bundle, 'package.json'), JSON.stringify({
   name: pkg.name, version: ver, description: pkg.description, author: pkg.author, main: 'dist-electron/main.js', runtime: electronVersion,
 }, null, 2));

@@ -18,6 +18,8 @@ export class App {
     const s = this.api.stats();
     return [
       { path: '/oportunidades', label: 'Oportunidades', icon: 'target', count: s?.['abertas'] ? `${s['abertas']}` : null, hint: 'abertas', alert: false },
+      { path: '/licitacoes-fechadas', label: 'Licitações fechadas', icon: 'gavel', count: null, hint: '', alert: false },
+      { path: '/requisitos-mercado', label: 'Requisitos do mercado', icon: 'layers', count: null, hint: '', alert: false },
       { path: '/acompanhadas', label: 'Acompanhadas', icon: 'bookmark', count: s?.['watched'] ? `${s['watched']}` : null, hint: 'acompanhadas', alert: false },
       { path: '/alertas', label: 'Alertas', icon: 'bell', count: s?.['unread'] ? `${s['unread']}` : null, hint: 'não lidos', alert: true },
       { path: '/mercado', label: 'Mercado de software', icon: 'chart', count: null, hint: '', alert: false },

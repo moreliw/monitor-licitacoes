@@ -5,8 +5,9 @@ import * as path from 'node:path';
 import type { SourceConnector } from './connector.ts';
 import type { Store } from './store.ts';
 import { sniffFileType } from './pncp.ts';
-import { HttpError } from './http.ts';
+import { CancelledError, HttpError } from './http.ts';
 import { listZip, officeText, paginate, readEntry } from './zip.ts';
+import type { OriginPortal } from './origin.ts';
 
 export interface Extraction {
   pages: { page: number; text: string }[];
@@ -14,7 +15,7 @@ export interface Extraction {
   textStatus: 'ok' | 'imagem' | 'parcial' | 'erro';
   error?: string;
 }
-export type Extractor = (bytes: Uint8Array, limits: { maxPages: number; timeoutMs: number }) => Promise<Extraction>;
+export type Extractor = (bytes: Uint8Array, limits: { maxPages: number; timeoutMs: number; ocrPages?: number[]; signal?: AbortSignal }) => Promise<Extraction>;
 
 /** Tentativas de baixar um anexo que o PNCP respondeu como inexistente (intervalo dobra a cada tentativa). */
 export const MAX_DOC_ATTEMPTS = 5;
@@ -34,9 +35,12 @@ function workerPath(): string {
  */
 export const extractPdfText: Extractor = (bytes, limits) =>
   new Promise((resolve) => {
+    if (limits.signal?.aborted) return resolve({ pages: [], totalPages: 0, textStatus: 'erro', error: 'Leitura cancelada' });
     let settled = false;
     const fail = (error: string) => done({ pages: [], totalPages: 0, textStatus: 'erro', error });
-    const done = (e: Extraction) => { if (!settled) { settled = true; clearTimeout(timer); resolve(e); } };
+    const done = (e: Extraction) => {
+      if (!settled) { settled = true; clearTimeout(timer); limits.signal?.removeEventListener('abort', abort); resolve(e); }
+    };
     let child: ChildProcess;
     try {
       child = fork(workerPath(), [], {
@@ -47,13 +51,15 @@ export const extractPdfText: Extractor = (bytes, limits) =>
       });
     } catch (e) { return resolve({ pages: [], totalPages: 0, textStatus: 'erro', error: `Falha ao iniciar extração: ${(e as Error).message}` }); }
     const timer = setTimeout(() => { child.kill(); fail('Tempo limite de extração excedido'); }, limits.timeoutMs);
+    const abort = () => { child.kill(); fail('Leitura cancelada'); };
+    limits.signal?.addEventListener('abort', abort, { once: true });
     child.once('message', (m: any) => {
       if (!m?.ok) return fail(String(m?.error ?? 'Falha na extração'));
       done({ pages: m.pages, totalPages: m.totalPages, textStatus: assessText(m.pages, m.truncated) });
     });
     child.once('error', (e) => fail(e.message));
     child.once('exit', (code, signal) => { if (!settled) fail(`Processo de extração encerrou (${signal ?? 'código ' + code})`); });
-    child.send({ bytes, maxPages: limits.maxPages });
+    child.send({ bytes, maxPages: limits.maxPages, ocrPages: limits.ocrPages });
   });
 
 /** Texto só de imagem (sem camada de texto) ou incompleto é sinalizado; o app oferece abrir o original. */
@@ -91,8 +97,36 @@ export class DocPipeline {
     private connector: SourceConnector,
     private dir: string,
     private extract: Extractor = extractPdfText,
+    private origin?: OriginPortal,
   ) {
     fs.mkdirSync(dir, { recursive: true });
+  }
+
+  async readScannedPages(docId: number, signal?: AbortSignal): Promise<boolean> {
+    const db = this.store.db;
+    const doc = db.get<any>('SELECT procurement_id,local_path,sha256,pages FROM documents WHERE id=? AND ativo=1', docId);
+    if (!doc?.local_path || path.extname(doc.local_path).toLowerCase() !== '.pdf') return false;
+    if (!fs.existsSync(doc.local_path)) {
+      db.run("UPDATE documents SET local_path=NULL,status='pendente' WHERE id=? AND local_path=?", docId, doc.local_path);
+      return false;
+    }
+    const pending = () => db.all<{ page: number }>(`SELECT page FROM doc_pages WHERE document_id=? AND ocr=0
+      AND length(trim(text)) < 40 ORDER BY page LIMIT 4`, docId).map((row) => row.page);
+    const selected = pending();
+    if (!selected.length) return false;
+    const result = await this.extract(new Uint8Array(fs.readFileSync(doc.local_path)), { maxPages: doc.pages ?? 0, timeoutMs: 180_000, ocrPages: selected, signal });
+    if (signal?.aborted) throw new CancelledError();
+    if (result.textStatus === 'erro') throw new Error(result.error ?? 'Falha no OCR da ata');
+    if (result.pages.length !== selected.length) throw new Error('O OCR retornou um conjunto incompleto de páginas');
+    const saved = db.tx(() => {
+      if (db.get<{ sha256: string }>('SELECT sha256 FROM documents WHERE id=?', docId)?.sha256 !== doc.sha256) return false;
+      for (const page of result.pages) db.run('UPDATE doc_pages SET text=?, ocr=1 WHERE document_id=? AND page=? AND ocr=0', page.text, docId, page.page);
+      const indexed = db.all<{ text: string }>('SELECT text FROM doc_pages WHERE document_id=?', docId);
+      db.run('UPDATE documents SET text_status=? WHERE id=?', assessText(indexed, indexed.length < doc.pages), docId);
+      this.store.reclassify(doc.procurement_id, true);
+      return true;
+    });
+    return saved && pending().length > 0;
   }
 
   /** Baixa, valida e extrai um anexo. Documentos e metadados externos são tratados apenas como dados. */
@@ -103,12 +137,15 @@ export class DocPipeline {
     if (!d) return { status: 'inexistente' };
     let bytes: Uint8Array;
     try {
-      const file = await this.connector.downloadDocument(
+      if (d.external_source && this.origin) bytes = await this.origin.download(d.url, settings.maxDocBytes, signal);
+      else {
+        const file = await this.connector.downloadDocument(
         { cnpj: d.cnpj, ano: d.ano, sequencial: d.compra_sequencial },
         { sequencial: d.sequencial, titulo: d.titulo, tipoId: d.tipo_id, tipoNome: d.tipo_nome, url: d.url, dataPublicacao: d.data_publicacao, ativo: !!d.ativo },
         { maxBytes: settings.maxDocBytes, timeoutMs: settings.docTimeoutMs, signal },
       );
-      bytes = file.bytes;
+        bytes = file.bytes;
+      }
     } catch (e) {
       if (!(e instanceof HttpError && e.permanent)) throw e;
       // a fonte recusou, mas já temos a cópia baixada antes: o texto não se perde
@@ -221,20 +258,21 @@ export class DocPipeline {
       return { path: d.local_path, kind: ext === 'pdf' ? 'pdf' : 'outro', ext, fileName: downloadName(d.titulo, d.sequencial, ext) };
     }
     const s = this.store.getSettings();
-    const file = await this.connector.downloadDocument(
+    const maxBytes = Math.max(s.maxDocBytes, 150 * 1024 * 1024);
+    const bytes = d.external_source && this.origin ? await this.origin.download(d.url, maxBytes, signal, { interactive: true }) : (await this.connector.downloadDocument(
       { cnpj: d.cnpj, ano: d.ano, sequencial: d.compra_sequencial },
       { sequencial: d.sequencial, titulo: d.titulo, tipoId: d.tipo_id, tipoNome: d.tipo_nome, url: d.url, dataPublicacao: d.data_publicacao, ativo: !!d.ativo },
       // pedido do usuário: fila própria, sem esperar a coleta (que pode estar em espera por HTTP 429)
-      { maxBytes: Math.max(s.maxDocBytes, 150 * 1024 * 1024), timeoutMs: Math.max(s.docTimeoutMs, 120_000), signal, interactive: true },
-    );
-    const kind = sniffFileType(file.bytes);
+      { maxBytes, timeoutMs: Math.max(s.docTimeoutMs, 120_000), signal, interactive: true },
+    )).bytes;
+    const kind = sniffFileType(bytes);
     const ext = kind === 'pdf' ? 'pdf' : kind === 'zip' ? (/\.(docx|xlsx|odt|ods)$/i.exec(d.titulo ?? '')?.[1]?.toLowerCase() ?? 'zip') : safeExt(d.titulo);
     if (kind === 'html') throw new Error('A fonte devolveu uma página HTML em vez do arquivo. Abra o documento no PNCP.');
-    const sha256 = crypto.createHash('sha256').update(file.bytes).digest('hex');
+    const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
     const localPath = path.join(this.dir, `${sha256}.${ext}`);
-    if (!fs.existsSync(localPath)) fs.writeFileSync(localPath, file.bytes);
+    if (!fs.existsSync(localPath)) fs.writeFileSync(localPath, bytes);
     db.run('UPDATE documents SET local_path=?, sha256=COALESCE(sha256, ?), bytes=?, fetched_at=COALESCE(fetched_at, ?) WHERE id=?',
-      localPath, sha256, file.bytes.byteLength, this.store.now(), docId);
+      localPath, sha256, bytes.byteLength, this.store.now(), docId);
     // o usuário conseguiu o arquivo: um anexo marcado como inexistente volta para a fila de leitura
     db.run("UPDATE documents SET status='pendente', error=NULL, attempts=0, revalidate_at=NULL WHERE id=? AND status IN ('erro','ignorado') AND (pages IS NULL OR pages=0)", docId);
     return { path: localPath, kind: kind === 'pdf' ? 'pdf' : 'outro', ext, fileName: downloadName(d.titulo, d.sequencial, ext) };

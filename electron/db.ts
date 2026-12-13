@@ -312,6 +312,54 @@ CREATE TABLE agil_fit (
 CREATE INDEX ix_agil_aderencia ON agil_fit(aderencia);
 `,
   },
+  {
+    version: 5,
+    name: 'historico-de-resultados',
+    sql: `
+CREATE TABLE award_history (
+  procurement_id INTEGER PRIMARY KEY REFERENCES procurements(id) ON DELETE CASCADE,
+  fetched_at TEXT NOT NULL,
+  source_updated_at TEXT,
+  results TEXT NOT NULL,
+  minutes TEXT NOT NULL DEFAULT '[]',
+  minutes_fetched_at TEXT
+);
+`,
+  },
+  {
+    version: 6,
+    name: 'processo-e-disputa-da-licitacao',
+    sql: `
+ALTER TABLE items ADD COLUMN criterio_julgamento TEXT;
+CREATE TABLE award_process (
+  procurement_id INTEGER PRIMARY KEY REFERENCES procurements(id) ON DELETE CASCADE,
+  history TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  source_updated_at TEXT
+);
+UPDATE sync_jobs SET status='concluido' WHERE kind='award-search'
+ AND (partition_key LIKE '%:5' OR partition_key LIKE '%:6');
+`,
+  },
+  {
+    version: 7,
+    name: 'ocr-e-publicacoes-do-portal-de-origem',
+    sql: `
+ALTER TABLE doc_pages ADD COLUMN ocr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE documents ADD COLUMN external_source TEXT;
+CREATE UNIQUE INDEX ix_external_document ON documents(procurement_id,url) WHERE external_source IS NOT NULL;
+CREATE TABLE dispute_origins (
+  procurement_id INTEGER PRIMARY KEY REFERENCES procurements(id) ON DELETE CASCADE,
+  portal TEXT NOT NULL,
+  url TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  state TEXT NOT NULL,
+  report_key TEXT,
+  messages TEXT NOT NULL DEFAULT '[]',
+  bids TEXT NOT NULL DEFAULT '[]'
+);
+`,
+  },
 ];
 
 export class Db {
